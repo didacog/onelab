@@ -1,9 +1,14 @@
+#
+# Provider
+#
 variable "libvirt_uri" {
   description = "Remote libvirt connection URI"
   type        = string
   default     = "qemu+sshcmd://vmhost/system"
 }
-
+#
+# Disk pools
+#
 variable "pool_name" {
   description = "Laboratory storage pool name"
   type        = string
@@ -15,7 +20,9 @@ variable "pool_path" {
   type        = string
   default     = "/var/lib/libvirt/images/onelab"
 }
-
+#
+# Networks
+#
 variable "networks" {
   description = "Laboratory virtual network definitions"
 
@@ -44,7 +51,9 @@ variable "networks" {
     }
   }
 }
-
+#
+# Base images
+#
 variable "images" {
   description = "Base operating system images"
 
@@ -57,4 +66,18 @@ variable "images" {
       url = "https://cloud-images.ubuntu.com/releases/noble/release-20260926/ubuntu-24.04-server-cloudimg-amd64.img"
     }
   }
+}
+#
+# SSH auth
+#
+variable "ssh_public_key_path" {
+  description = "SSH public key for laboratory VMs"
+  type        = string
+  default     = "~/.ssh/id_ed25519.pub"
+}
+
+variable "vm_user" {
+  description = "Administrative user for laboratory VMs"
+  type        = string
+  default     = "username"
 }

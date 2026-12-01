@@ -1,3 +1,6 @@
+#
+# Disk Pools
+#
 output "pool_id" {
   description = "Libvirt storage pool UUID"
   value       = libvirt_pool.lab.id
@@ -12,7 +15,9 @@ output "pool_path" {
   description = "Storage directory on the hypervisor"
   value       = var.pool_path
 }
-
+#
+# Networks
+#
 output "networks" {
   description = "Provisioned laboratory virtual networks"
 
@@ -25,7 +30,9 @@ output "networks" {
     }
   }
 }
-
+#
+# Base Images
+#
 output "images" {
   description = "Available base operating system images"
 
@@ -36,5 +43,21 @@ output "images" {
       path = image.path
       pool = image.pool
     }
+  }
+}
+#
+# Test VM
+#
+output "test_vm" {
+  description = "Test virtual machine connection details"
+
+  value = {
+    id   = libvirt_domain.test.id
+    name = libvirt_domain.test.name
+    ip   = local.test_vm.ip
+    user = var.vm_user
+    mac  = local.test_vm.mac
+    ssh  = "ssh -J vmhost ${var.vm_user}@${local.test_vm.ip}"
+    disk = libvirt_volume.test_root.path
   }
 }
