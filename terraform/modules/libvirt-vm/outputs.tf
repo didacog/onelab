@@ -11,5 +11,11 @@ output "vm" {
     memory_mib = var.vm.memory_mib
     disk_gib   = var.vm.disk_gib
     interfaces = var.vm.interfaces
+    data_disks = {
+      for dev, volume in libvirt_volume.data : dev => {
+        path         = volume.path
+        capacity_gib = var.vm.data_disks[dev].capacity_gib
+      }
+    }
   }
 }

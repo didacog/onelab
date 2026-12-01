@@ -31,6 +31,14 @@ locals {
           nameservers = {
             addresses = nic.nameservers
           }
+        } : {},
+
+        nic.boot_optional ? {
+          optional = true
+        } : {},
+
+        nic.link_local != null ? {
+          link-local = nic.link_local
         } : {}
       )
     }

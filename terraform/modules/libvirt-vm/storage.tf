@@ -35,3 +35,18 @@ resource "libvirt_volume" "cloudinit" {
     }
   }
 }
+
+resource "libvirt_volume" "data" {
+  for_each = var.vm.data_disks
+
+  name       = "${var.vm.name}-${each.key}.qcow2"
+  pool       = var.pool_name
+  capacity   = each.value.capacity_gib * 1024 * 1024 * 1024
+  allocation = 0
+
+  target = {
+    format = {
+      type = "qcow2"
+    }
+  }
+}

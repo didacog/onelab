@@ -8,17 +8,25 @@ variable "vm" {
     memory_mib  = number
     disk_gib    = number
     cpu_mode    = optional(string, "host-passthrough")
+    running     = optional(bool, true)
+    autostart   = optional(bool)
+
+    data_disks = optional(map(object({
+      capacity_gib = number
+    })), {})
 
     interfaces = list(object({
-      key         = string
-      network     = string
-      mac         = string
-      name        = string
-      dhcp4       = optional(bool, false)
-      dhcp6       = optional(bool, false)
-      addresses   = optional(list(string), [])
-      gateway     = optional(string)
-      nameservers = optional(list(string), [])
+      key           = string
+      network       = string
+      mac           = string
+      name          = string
+      dhcp4         = optional(bool, false)
+      dhcp6         = optional(bool, false)
+      addresses     = optional(list(string), [])
+      gateway       = optional(string)
+      nameservers   = optional(list(string), [])
+      boot_optional = optional(bool, false)
+      link_local    = optional(list(string))
     }))
   })
 }

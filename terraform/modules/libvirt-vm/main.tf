@@ -3,7 +3,8 @@ resource "libvirt_domain" "vm" {
   description = var.vm.description
 
   type        = "kvm"
-  running     = true
+  running     = var.vm.running
+  autostart   = var.vm.autostart
   vcpu        = var.vm.vcpu
   memory      = var.vm.memory_mib
   memory_unit = "MiB"
@@ -30,45 +31,66 @@ resource "libvirt_domain" "vm" {
   }
 
   devices = {
-    disks = [
-      {
-        driver = {
-          name = "qemu"
-          type = "qcow2"
-        }
+    disks = concat(
+      [
+        {
+          driver = {
+            name = "qemu"
+            type = "qcow2"
+          }
 
-        source = {
-          file = {
-            file = libvirt_volume.root.path
+          source = {
+            file = {
+              file = libvirt_volume.root.path
+            }
+          }
+
+          target = {
+            dev = "vda"
+            bus = "virtio"
+          }
+        },
+        {
+          device    = "cdrom"
+          read_only = true
+
+          driver = {
+            name = "qemu"
+            type = "raw"
+          }
+
+          source = {
+            file = {
+              file = libvirt_volume.cloudinit.path
+            }
+          }
+
+          target = {
+            dev = "sda"
+            bus = "sata"
           }
         }
+      ],
+      [
+        for dev, volume in libvirt_volume.data : {
+          driver = {
+            name = "qemu"
+            type = "qcow2"
+          }
 
-        target = {
-          dev = "vda"
-          bus = "virtio"
-        }
-      },
-      {
-        device    = "cdrom"
-        read_only = true
+          source = {
+            file = {
+              file = volume.path
+            }
+          }
 
-        driver = {
-          name = "qemu"
-          type = "raw"
-        }
-
-        source = {
-          file = {
-            file = libvirt_volume.cloudinit.path
+          target = {
+            dev = dev
+            bus = "virtio"
           }
         }
-
-        target = {
-          dev = "sda"
-          bus = "sata"
-        }
-      }
-    ]
+      ]
+    )
 
     interfaces = [
       for nic in var.vm.interfaces : {
