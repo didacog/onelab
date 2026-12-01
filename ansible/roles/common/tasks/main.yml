@@ -1,0 +1,62 @@
+---
+- name: Validate supported operating system
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == "Ubuntu"
+      - ansible_facts['distribution_version'] == "24.04"
+      - ansible_facts['architecture'] == "x86_64"
+    fail_msg: "Unsupported laboratory operating system"
+
+- name: Validate inventory metadata
+  ansible.builtin.assert:
+    that:
+      - lab_role is defined
+      - lab_interfaces.mgmt is defined
+      - lab_interfaces.mgmt.addresses | length == 1
+      - lab_data_disks is defined
+      - ansible_facts['hostname'] == inventory_hostname
+
+- name: Install common system packages
+  ansible.builtin.apt:
+    name: "{{ lab_common_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: "{{ lab_apt_cache_valid_time }}"
+
+- name: Read current timezone
+  ansible.builtin.command:
+    argv:
+      - timedatectl
+      - show
+      - --property=Timezone
+      - --value
+  register: lab_current_timezone
+  changed_when: false
+  check_mode: false
+
+- name: Configure system timezone
+  ansible.builtin.command:
+    argv:
+      - timedatectl
+      - set-timezone
+      - "{{ lab_timezone }}"
+  when: lab_current_timezone.stdout != lab_timezone
+
+- name: Ensure QEMU guest agent is running
+  ansible.builtin.systemd_service:
+    name: qemu-guest-agent
+    state: started
+
+- name: Verify system clock synchronization
+  ansible.builtin.command:
+    argv:
+      - timedatectl
+      - show
+      - --property=NTPSynchronized
+      - --value
+  register: lab_ntp_status
+  changed_when: false
+  check_mode: false
+  until: lab_ntp_status.stdout == "yes"
+  retries: 12
+  delay: 5

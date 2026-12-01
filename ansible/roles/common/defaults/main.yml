@@ -1,0 +1,16 @@
+---
+lab_common_packages:
+  - ca-certificates
+  - curl
+  - jq
+  - iproute2
+  - iputils-ping
+  - dnsutils
+  - tcpdump
+  - ethtool
+  - lsof
+  - rsync
+  - qemu-guest-agent
+
+lab_apt_cache_valid_time: 3600
+lab_timezone: UTC

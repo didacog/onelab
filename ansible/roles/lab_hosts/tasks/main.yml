@@ -1,0 +1,76 @@
+---
+- name: Inspect cloud-init hosts template
+  ansible.builtin.stat:
+    path: /etc/cloud/templates/hosts.debian.tmpl
+  register: lab_cloud_hosts_template
+
+- name: Validate cloud-init template availability
+  ansible.builtin.assert:
+    that:
+      - lab_cloud_hosts_template.stat.exists
+      - lab_cloud_hosts_template.stat.isreg
+    fail_msg: "Expected Ubuntu cloud-init hosts template not found"
+
+- name: Validate host inventory metadata
+  ansible.builtin.assert:
+    that:
+      - hostvars[item].ansible_host is defined
+      - hostvars[item].lab_interfaces.mgmt is defined
+  loop: "{{ groups['all'] | sort }}"
+
+- name: Configure persistent cloud-init hosts template
+  ansible.builtin.template:
+    src: hosts.j2
+    dest: /etc/cloud/templates/hosts.debian.tmpl
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+
+- name: Configure active hosts file
+  ansible.builtin.template:
+    src: hosts.j2
+    dest: /etc/hosts
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+
+- name: Validate management hostname resolution
+  ansible.builtin.command:
+    argv:
+      - getent
+      - ahostsv4
+      - "{{ item }}"
+  loop: "{{ groups['all'] | sort }}"
+  register: lab_hostname_lookup
+  changed_when: false
+  failed_when: >
+    lab_hostname_lookup.rc != 0 or
+    (lab_hostname_lookup.stdout_lines
+    | map('split')
+    | map('first')
+    | unique
+    | list) != [hostvars[item].ansible_host]
+  when: not ansible_check_mode
+
+- name: Validate storage hostname resolution
+  ansible.builtin.command:
+    argv:
+      - getent
+      - ahostsv4
+      - "{{ item }}-storage"
+  loop: "{{ groups['all'] | sort }}"
+  register: lab_storage_lookup
+  changed_when: false
+  failed_when: >
+    lab_storage_lookup.rc != 0 or
+    (lab_storage_lookup.stdout_lines
+    | map('split')
+    | map('first')
+    | unique
+    | list) !=
+    [hostvars[item].lab_interfaces.storage.addresses[0].split('/')[0]]
+  when:
+    - not ansible_check_mode
+    - "'storage' in hostvars[item].lab_interfaces"
