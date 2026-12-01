@@ -3,7 +3,7 @@ locals {
     file(pathexpand(var.ssh_public_key_path))
   )
 
-  nodes = {
+  test_nodes = {
     "one-test01" = {
       description = "OpenNebula laboratory qualification VM"
       vcpu        = 2

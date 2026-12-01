@@ -65,3 +65,13 @@ output "test_vm" {
     disk = module.nodes["one-test01"].vm.disk
   }
 }
+#
+# Nodes
+#
+output "nodes" {
+  description = "Provisioned laboratory nodes"
+
+  value = {
+    for name, node in module.nodes : name => node.vm
+  }
+}
