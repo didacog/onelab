@@ -25,3 +25,16 @@ output "networks" {
     }
   }
 }
+
+output "images" {
+  description = "Available base operating system images"
+
+  value = {
+    for key, image in libvirt_volume.base : key => {
+      id   = image.id
+      name = image.name
+      path = image.path
+      pool = image.pool
+    }
+  }
+}

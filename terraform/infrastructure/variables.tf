@@ -44,3 +44,17 @@ variable "networks" {
     }
   }
 }
+
+variable "images" {
+  description = "Base operating system images"
+
+  type = map(object({
+    url = string
+  }))
+
+  default = {
+    ubuntu2404 = {
+      url = "https://cloud-images.ubuntu.com/releases/noble/release-20260926/ubuntu-24.04-server-cloudimg-amd64.img"
+    }
+  }
+}
