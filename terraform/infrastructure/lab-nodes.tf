@@ -2,6 +2,7 @@ locals {
   lab_node_specs = {
     one-fe01 = {
       description = "OpenNebula frontend"
+      role        = "frontend"
       host_id     = 10
       vcpu        = 4
       memory_mib  = 16384
@@ -12,6 +13,7 @@ locals {
 
     one-kvm01 = {
       description = "OpenNebula KVM compute node 01"
+      role        = "kvm"
       host_id     = 21
       vcpu        = 4
       memory_mib  = 12288
@@ -22,6 +24,7 @@ locals {
 
     one-kvm02 = {
       description = "OpenNebula KVM compute node 02"
+      role        = "kvm"
       host_id     = 22
       vcpu        = 4
       memory_mib  = 12288
@@ -32,6 +35,7 @@ locals {
 
     one-storage01 = {
       description = "OpenNebula shared storage node"
+      role        = "storage"
       host_id     = 30
       vcpu        = 2
       memory_mib  = 4096
@@ -47,6 +51,7 @@ locals {
 
     one-ops01 = {
       description = "Monitoring and operations node"
+      role        = "ops"
       host_id     = 40
       vcpu        = 2
       memory_mib  = 4096

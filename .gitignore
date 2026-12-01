@@ -20,3 +20,6 @@ crash.*.log
 
 # macOS
 .DS_Store
+
+# Generated Ansible inventories
+/ansible/inventory/*.generated.yml
