@@ -1,0 +1,22 @@
+# Terraform working directories
+**/.terraform/*
+
+# Terraform state
+*.tfstate
+*.tfstate.*
+.terraform.tfstate.lock.info
+
+# Local variables
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# Saved plans
+*.tfplan
+
+# Crash logs
+crash.log
+crash.*.log
+
+# macOS
+.DS_Store
