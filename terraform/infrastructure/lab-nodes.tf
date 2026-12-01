@@ -125,8 +125,6 @@ locals {
     }
   }
 
-  nodes = merge(
-    local.test_nodes,
-    local.lab_nodes
-  )
+  nodes = local.lab_nodes
+
 }
