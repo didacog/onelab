@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="790" viewBox="0 0 1200 790" role="img" aria-labelledby="title desc">
   <title id="title">onelab — nested OpenNebula cloud</title>
-  <desc id="desc">macOS or Linux controller connects over SSH to vmhost, an Ubuntu KVM host. Five VMs share management, storage, and workload networks. Two KVM nodes host future workloads using Open vSwitch; the storage VM provides NFS datastores.</desc>
+  <desc id="desc">macOS or Linux controller connects over SSH to VMHOST, an Ubuntu KVM host. Five VMs share management, storage, and workload networks. Two KVM nodes host future workloads using Open vSwitch; the storage VM provides NFS datastores.</desc>
   <defs>
     <style>
       text{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;fill:#182b3a}
@@ -13,15 +13,15 @@
   <text x="34" y="42" class="title">onelab / OpenNebula cloud lab</text>
   <text x="35" y="65" class="sub">Qualified installation baseline · OpenNebula 7.4.1 CE · Ubuntu 24.04 LTS · nested KVM</text>
   <rect x="34" y="85" width="1132" height="98" rx="9" class="frame"/>
-  <text x="53" y="110" class="head">Controller — arale (macOS) or Linux</text>
+  <text x="53" y="110" class="head">Controller — macOS or Linux</text>
   <text x="53" y="132" class="small">Makefile · Terraform 1.17.2 · libvirt provider 0.9.9 · Ansible Core 2.22 / OneDeploy Core 2.18</text>
-  <text x="53" y="154" class="small">Git repository + pinned submodule · Terraform state kept locally · SSH ProxyJump via vmhost</text>
+  <text x="53" y="154" class="small">Git repository + pinned submodule · Terraform state kept locally · SSH ProxyJump via VMHOST</text>
   <rect x="870" y="101" width="275" height="65" rx="6" fill="#e9f2f9" stroke="#b2cfe2"/>
   <text x="887" y="124" class="label">Sunstone / FireEdge</text>
   <text x="887" y="145" class="small">localhost:2616 → frontend:2616</text>
   <path d="M600 183 V213" stroke="#536878" stroke-width="2" marker-end="url(#arrow)"/>
   <rect x="34" y="214" width="1132" height="518" rx="10" fill="#edf2f5" stroke="#7c92a2" stroke-width="1.7"/>
-  <text x="53" y="243" class="head">vmhost / physical L0 hypervisor</text>
+  <text x="53" y="243" class="head">VMHOST / physical L0 hypervisor</text>
   <text x="53" y="264" class="small">Ubuntu 24.04 · 8 cores / 16 threads · 62 GiB usable RAM · libvirt + nested KVM</text>
   <rect x="53" y="278" width="1094" height="34" rx="5" fill="#dceaf5" stroke="#8eb9d6"/>
   <text x="65" y="299" class="label">Management NAT</text><text x="248" y="299" class="small">virbr-one-mgmt · 10.150.0.0/24 · gateway .1</text>
@@ -83,6 +83,6 @@
   <text x="65" y="626" class="label">Workload L2 transport</text><text x="248" y="626" class="small">virbr-one-work · no host IP · VLAN trunk · OpenNebula VNETs / L2 VMs not yet created</text>
   <rect x="53" y="654" width="1094" height="56" rx="5" fill="#fff" stroke="#b5c3cb"/>
   <text x="65" y="674" class="label">libvirt pool: onelab</text>
-  <text x="65" y="694" class="small">/var/lib/libvirt/images/onelab · protected Ubuntu base QCOW2 + thin overlays, seed ISOs and the storage VM data disk</text>
+  <text x="65" y="694" class="small">VMHOST_STORAGE_PATH · protected Ubuntu base QCOW2 + thin overlays, seed ISOs and the storage VM data disk</text>
   <text x="35" y="761" class="sub">Five L1 guests · 16 vCPU / 48 GiB nominal allocations · VM workloads, migration and advanced features remain unqualified.</text>
 </svg>

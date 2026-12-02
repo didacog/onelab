@@ -23,64 +23,97 @@ Datastores 0 (system) and 1 (image) use the shared transfer driver; datastore 2 
 
 ## Prerequisites
 
-This repository is designed around the existing **vmhost** hypervisor and fixed addresses, not a generic cloud installer. Controller support: macOS with Homebrew, or Linux with APT or DNF; `make` and Git must be available to clone/run the repository. Apple Silicon macOS was used for the manual qualification; other controller platforms and the Makefile workflow require validation. The provider must publish a binary for the controller platform. No local KVM installation is required on the controller.
+This lab uses a fixed five-node topology on a configurable remote hypervisor (`VMHOST`), not an arbitrary cloud installer. Controller support is intended for macOS with Homebrew or Linux with APT or DNF. Git and `make` must be available. The provider must publish a binary for the controller platform. No local KVM installation is required on the controller.
 
-Prepare the remote host separately (already done on vmhost):
+Prepare the remote host separately:
 
-- Ubuntu 24.04 x86-64, libvirt/QEMU/KVM, Intel nested virtualization (`nested=Y`), sufficient RAM/CPU and free disk space. This lab allocates 48 GiB RAM to its guests; root and data disks are thin-provisioned with a total nominal capacity of 520 GiB. Monitor the actual storage consumption.
-- The ext4 data filesystem must be mounted at `/var/lib/libvirt/images`; the existing writable pool directory `/var/lib/libvirt/images/onelab` must exist. On a new prepared vmhost, create that directory as the remote user only after confirming the data filesystem is mounted.
-- SSH alias `vmhost` must resolve to the hypervisor, with key-based authentication and permissions to administer its system libvirt. Guest account: `username`, with the SSH public key at `~/.ssh/id_ed25519.pub`. The SSH client must have access to its matching private key.
-- Existing networks on vmhost must not conflict with 10.150.0.0/24 or 10.150.1.0/24. The 10.150.2.0/24 range is reserved for future workloads, not assigned to a libvirt bridge IP.
+- Ubuntu 24.04 x86-64, libvirt/QEMU/KVM, Intel nested virtualization (`nested=Y`), sufficient RAM/CPU and free disk space. This lab allocates 48 GiB RAM to its guests; root and data disks have 520 GiB of nominal thin-provisioned capacity. Monitor actual storage consumption.
+- Prepare a dedicated pool directory on an existing mounted filesystem. Set `VMHOST_STORAGE_MOUNT` to its actual mountpoint and `VMHOST_STORAGE_PATH` to the dedicated directory below it. The wrapper verifies the mount and refuses untracked files. Do not select a directory containing unrelated volumes. For a root-filesystem deployment the mountpoint is `/`; if the pool is on a separate filesystem, explicitly configure that mountpoint.
+- SSH access to the hypervisor with key-based authentication and permission to administer system libvirt. The controller must also have access to the private key matching `VM_SSH_PUBLIC_KEY_FILE` for guest SSH. Configure the guest identity in SSH configuration if it is not a default key.
+- Existing networks must not conflict with 10.150.0.0/24 or 10.150.1.0/24. The 10.150.2.0/24 range is reserved for future workloads, not assigned to a libvirt bridge IP.
 - Internet access for dependencies, Ubuntu cloud image, Ubuntu/OpenNebula package repositories and the OneDeploy collection downloads. The pinned image URL and 7.4 package series are upstream resources: availability and future patch-level changes are not controlled by this repo.
 
-Example `~/.ssh/config` on a new controller (use your actual vmhost hostname/IP if different):
+Example `~/.ssh/config` (replace the example address with your hypervisor's address):
 
 ```sshconfig
 Host vmhost
-    HostName 192.168.200.100
-    User username
+    HostName 192.0.2.10
+    User youruser
     IdentityFile ~/.ssh/id_ed25519
     IdentitiesOnly yes
 ```
 
-Verify the hypervisor SSH fingerprint independently on first access, then:
+Verify the hypervisor SSH fingerprint independently on first access, then test:
 
 ```sh
 ssh vmhost hostname
 virsh -c qemu+ssh://vmhost/system list --all
 ```
 
-Terraform uses `qemu+sshcmd://vmhost/system`; the wrapper uses `qemu+ssh://vmhost/system` for libvirt diagnostics. Both must reach the same host. The wrapper assumes the committed default topology, local backend and default workspace. Do not apply alternate tfvars or point the SSH alias at a different machine without reviewing the Terraform state and wrapper.
+With the example configuration, Terraform uses `qemu+sshcmd://vmhost/system`; the wrapper uses `qemu+ssh://vmhost/system`. Both must reach the same host. An explicit `VMHOST_USER` is included in both URIs and the SSH jump target. Leave it empty to use your SSH config. IPv6 literals and custom ports should be configured using an SSH alias. The lifecycle wrapper supports only the fixed lab topology, default local Terraform workspace and its own variable inputs, not alternate tfvars or `TF_VAR_*`/Terraform CLI overrides.
 
 ## Quick start
 
 ```sh
-git clone --recurse-submodules git@github.com:YOUR_ACCOUNT/onelab.git
+git clone --recurse-submodules https://github.com/YOUR_ACCOUNT/onelab.git
 cd onelab
+install -m 600 .env.example .env
+# Edit .env for your prepared hypervisor and guest SSH key.
+vi .env
 make deps
-# If no encrypted vault file was restored:
-make vault
 make check
+make plan
 make deploy
 make status
 make ui
 ```
 
-`make deps` installs controller tools, uses the pinned Terraform CLI (downloads and checks its SHA256 against HashiCorp's published checksum file if necessary), initializes the committed OneDeploy submodule and creates two separate repo-local Python environments using uv. The OneDeploy lockfile must already be captured from the working original controller. The upstream collection lockfile is used unmodified. Infrastructure Ansible is pinned at the package and Core versions; its remaining Python dependencies are resolved by uv. Terraform provider selection is pinned in the existing Terraform configuration and lockfile.
+`.env` is trusted local Bash syntax, not a general-purpose dotenv parser. It is never tracked. Exported environment variables override the file, allowing automation without creating it. `make deps` and `make help` do not require configuration.
 
-`make vault` creates `ansible/one-deploy/group_vars/all/vault.yml` interactively. Enter `one_pass: "YOUR_CHOSEN_PASSWORD"` in the editor. Choose a separate Vault encryption password. If this file is already present, skip `make vault`. The deployment prompts for the Vault password for syntax validation and again for the actual playbook. Do not confuse it with the Sunstone login password.
+| Setting | Purpose |
+|---|---|
+| `VMHOST` | Required SSH hostname, IPv4 address or SSH alias |
+| `VMHOST_USER` | Optional hypervisor SSH user; empty uses SSH config |
+| `VM_USERNAME` | Guest administrator account, default `ubuntu` |
+| `VM_SSH_PUBLIC_KEY_FILE` | Absolute local path to a single OpenSSH public key |
+| `VMHOST_STORAGE_MOUNT` | Existing remote mountpoint, default `/` |
+| `VMHOST_STORAGE_PATH` | Dedicated pool directory, default `/var/lib/libvirt/images/onelab` |
+| `SUNSTONE_LOCAL_PORT` | Loopback tunnel port, default `2616` |
+| `ONEADMIN_PASSWORD` | Optional OpenNebula administrator password |
+| `ONELAB_VAULT_FILE` | Optional absolute path to a local encrypted Vault, default `.onelab/vault.yml` |
+| `ANSIBLE_VAULT_PASSWORD_FILE` | Optional absolute path to the Vault password file |
+
+Use a new `.env` only for a new lab. For an existing lab, preserve its original SSH alias, guest username, public key contents, mount and pool path; do not change these to the example defaults. Restore the original Terraform state if moving controllers. The wrapper checks resource UUIDs and refuses mismatches. Changing cloud-init identity or SSH key content on existing guests can require replacement, which the deploy plan guard refuses.
+
+`make deps` installs controller tools, uses the pinned Terraform CLI (downloads and checks its SHA256 against HashiCorp's published checksum file if necessary), initializes the committed OneDeploy submodule and creates two separate repo-local Python environments using uv. The upstream collection lockfile is used unmodified. Infrastructure Ansible is pinned at the package and Core versions; its remaining Python dependencies are resolved by uv. Terraform provider selection is pinned in the existing Terraform configuration and lockfile.
+
+### Credentials (Vault optional)
+
+`make deploy` resolves the `oneadmin` password before applying Terraform, in this order:
+
+1. Nonempty `ONEADMIN_PASSWORD` from the environment or `.env`. For automation, prefer a secret manager injecting an environment variable. Keep `.env` private (0600) if storing a password there.
+2. An existing encrypted `ONELAB_VAULT_FILE` (default `.onelab/vault.yml`). Create it with `make vault`, entering YAML `one_pass: "YOUR_CHOSEN_PASSWORD"` in the editor. Choose a separate Vault encryption password. Set `ANSIBLE_VAULT_PASSWORD_FILE` to a trusted local password file to avoid a prompt; otherwise Vault prompts once. Keep custom Vault files outside the repository or inside `.onelab/`.
+3. An interactive, hidden password and confirmation prompt. Noninteractive deployment without a credential fails before any apply.
+
+The password is not passed in CLI arguments, persisted in generated inventory or sent to Terraform. Vault decryption is captured in memory and the password is exposed to the OneDeploy subprocess through its environment, using an Ansible environment lookup. As with all environment secrets, a privileged process or same-account debugger may be able to inspect it. Avoid debug/verbose secret logging, and never publish deployment logs without inspection. `make check`, `make plan`, `make keys`, `make status`, `make ui`, `make backup-state` and `make destroy` do not require a Vault password. Use the existing `oneadmin` password for redeploying an existing cloud unless you intentionally want to change it.
+
+If upgrading from a checkout that used `ansible/one-deploy/group_vars/all/vault.yml`, preserve that encrypted file privately and move it to `.onelab/vault.yml` before using the wrapper. Do not overwrite another Vault. If it was tracked, remove it from the index and sanitize any Git history before publishing.
+
+### Deployment
+
+`make check` validates connectivity, existing state identity, Terraform configuration and OneDeploy syntax. `make plan` refreshes and previews Terraform without applying; it refuses a plan containing deletes or replacements. Review any changes before deploying.
 
 `make deploy` executes the existing steps in order:
 
-1. Check remote host, vault, dependency versions, ownership and Terraform configuration; create a saved plan and refuse deletes/replacements.
+1. Check remote host, dependency versions, ownership, Terraform configuration and OneDeploy syntax; resolve credentials; create a saved plan and refuse deletes/replacements.
 2. Apply Terraform with parallelism 2 and back up state.
-3. Generate the infrastructure Ansible inventory from Terraform; compare it with the committed OneDeploy inventory.
+3. Generate the infrastructure Ansible inventory from Terraform; generate a private OneDeploy inventory using the same connection settings and compare it with Terraform.
 4. Obtain guest SSH public keys through libvirt's QEMU guest agent, populate a repository-local `known_hosts`, and wait for cloud-init.
-5. Run `common.yml`, `hosts.yml`, `storage.yml`, `storage-clients.yml`, `workload-network.yml` and OneDeploy `main`. Formatting permission is granted only to the existing guarded NFS role (its inventory-selected blank 200 GiB disk); its safeguards must remain intact.
+5. Run `common.yml`, `hosts.yml`, `storage.yml`, `storage-clients.yml`, `workload-network.yml` and OneDeploy `main`. Formatting permission is granted only to the existing guarded NFS role (its inventory-selected blank 200 GiB disk); its safeguards remain intact.
 
 The controller's personal `known_hosts` is not modified, and SSH host-key checking remains enabled. If guest-agent key collection or any playbook fails, stop and inspect the failing operation; rerun `make deploy` after correction. Do not bypass the checks.
 
-`make keys` retrieves guest keys for an already provisioned lab without rerunning Terraform or Ansible. `make ui` opens a loopback-only SSH tunnel; visit <http://localhost:2616> and log in as `oneadmin` using `one_pass`. Press Ctrl+C to close the tunnel.
+`make keys` retrieves guest keys for an already provisioned lab without rerunning Terraform or Ansible. `make ui` opens a loopback-only SSH tunnel; visit <http://localhost:2616> (or the configured local port) and log in as `oneadmin`. Press Ctrl+C to close the tunnel.
 
 ## Destroy / redeploy
 
@@ -98,11 +131,11 @@ The wrapper uses a targeted destroy plan because the existing base-image resourc
 
 Terraform state is **not** version-controlled. `make backup-state` saves a private snapshot under `.onelab/backups/`. Copy the latest snapshot to separate secure storage before migrating controllers. Keep an actual data backup separately if needed.
 
-A fresh clone can provision a clean vmhost. To manage the same existing lab (including a destroyed lab with its retained pool/image), restore the latest original state into `terraform/infrastructure/terraform.tfstate` **before** running `make check`, `make deploy` or `make destroy`. Do not overwrite an existing state file or use two controllers against the same cloud concurrently. The wrapper refuses known lab domains, networks, pool or volumes that exist without matching state; never delete existing resources just to bypass this check.
+A fresh clone is intended to provision a clean, prepared hypervisor. To manage the same existing lab (including a destroyed lab with its retained pool/image), restore the latest original state into `terraform/infrastructure/terraform.tfstate` **before** running `make check`, `make deploy` or `make destroy`. Do not overwrite an existing state file or use two controllers against the same cloud concurrently. The wrapper refuses known lab domains, networks, pool or volumes that exist without matching state; never delete existing resources just to bypass this check.
 
-Commit source, `.gitmodules`, the OneDeploy gitlink, `.terraform.lock.hcl`, inventories/roles, and the qualified OneDeploy `requirements.lock`. Keep virtual environments, generated inventories, local tools, state, plans, runtime logs, host keys and unencrypted credentials out of Git. An encrypted Vault file can be included in a private repository if desired; the Vault password must always remain outside Git. Alternatively ignore the vault file and recreate it on a fresh controller.
+Commit source, `.gitmodules`, the OneDeploy gitlink, `.terraform.lock.hcl`, inventories/roles, and the qualified OneDeploy `requirements.lock`. Keep virtual environments, generated inventories, local tools, state, plans, runtime logs, host keys and unencrypted credentials out of Git. Keep `.env`, encrypted Vault files and Vault password files outside Git as well. If a secret or private configuration was previously committed, removing it in a later commit does not remove it from history; sanitize history before publication.
 
-To publish from the original checkout, create an empty private GitHub repository named `onelab`, configure your GitHub SSH key, and run (replace `YOUR_ACCOUNT`):
+To publish from the original checkout, create an empty GitHub repository named `onelab`, configure your GitHub SSH key, and run (replace `YOUR_ACCOUNT`):
 
 ```sh
 git remote -v
@@ -116,10 +149,12 @@ Keep the current branch name; substitute `main` if that is your branch. For late
 
 ```text
 onelab/
+├── .env.example
+├── LICENSE
 ├── Makefile
 ├── README.md
 ├── docs/onelab.svg
-├── scripts/                    # controller bootstrap and lifecycle wrapper
+├── scripts/                    # configuration, bootstrap and lifecycle wrapper
 ├── terraform/
 │   ├── infrastructure/        # libvirt infrastructure and inventory output
 │   └── modules/libvirt-vm/
@@ -134,6 +169,20 @@ onelab/
         └── upstream/           # pinned Git submodule
 ```
 
+## Offline controller tests
+
+After `make deps`, run:
+
+```sh
+.venv/infrastructure/bin/python tests/test_portability.py
+```
+
+These tests simulate Terraform, libvirt, SSH and Ansible to exercise configuration precedence, inventory drift, credential routing and plan guards without contacting a hypervisor. They do not replace real provider, OneDeploy or lifecycle qualification.
+
 ## Qualification boundary
 
-Manual Terraform and Ansible deployment completed successfully, both KVM hosts report online, Sunstone login works, NFS and OVS were qualified, and the final OneDeploy execution reported **291 OK, zero changed, zero failures**. The Makefile wrapper is a new automation layer: its syntax and selected guards can be tested locally, but a real clean clone/deploy/destroy/redeploy cycle is required to qualify the wrapper. No OpenNebula workload operation is performed by this baseline.
+The original lab was deployed manually and through the Makefile on an Apple Silicon macOS controller. Both KVM hosts reported online, Sunstone login worked, NFS and OVS were qualified, and the final OneDeploy execution reported **291 OK, zero changed, zero failures**. The portable configuration and optional credential paths require requalification against a real lab. Full clean-clone/deploy/destroy/redeploy, Linux controller compatibility and OpenNebula workload operations remain unqualified. This is a learning lab, not a production-hardened cloud.
+
+## License
+
+The original source and documentation in this repository are provided under the [MIT License](LICENSE). The OneDeploy Git submodule and all third-party dependencies remain subject to their own licenses and copyright notices.

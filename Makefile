@@ -1,12 +1,13 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
-.PHONY: help deps check vault deploy destroy status ui keys backup-state
+.PHONY: help deps check plan vault deploy destroy status ui keys backup-state
 
 help:
 	@printf '%s\n' \
 	  'make deps         Install controller dependencies (macOS / supported Linux)' \
 	  'make check        Read-only configuration / connectivity checks' \
+	  'make plan         Preview Terraform changes without applying' \
 	  'make vault        Create local encrypted OneDeploy credentials (if absent)' \
 	  'make deploy       Provision infrastructure and deploy OpenNebula' \
 	  'make destroy      Delete lab VMs, disks and networks; retain base image/pool' \
@@ -18,5 +19,5 @@ help:
 deps:
 	@bash scripts/deps.sh
 
-check vault deploy destroy status ui keys backup-state:
+check plan vault deploy destroy status ui keys backup-state:
 	@bash scripts/onelab.sh $@

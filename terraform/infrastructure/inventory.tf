@@ -38,7 +38,7 @@ locals {
     all = {
       vars = {
         ansible_user               = var.vm_user
-        ansible_ssh_common_args    = "-o ProxyJump=vmhost"
+        ansible_ssh_common_args    = "-o ProxyJump=${var.ssh_jump}"
         ansible_python_interpreter = "/usr/bin/python3"
       }
 

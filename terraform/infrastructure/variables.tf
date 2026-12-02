@@ -4,7 +4,6 @@
 variable "libvirt_uri" {
   description = "Remote libvirt connection URI"
   type        = string
-  default     = "qemu+sshcmd://vmhost/system"
 }
 #
 # Disk pools
@@ -18,7 +17,6 @@ variable "pool_name" {
 variable "pool_path" {
   description = "Laboratory storage directory on the hypervisor"
   type        = string
-  default     = "/var/lib/libvirt/images/onelab"
 }
 #
 # Networks
@@ -79,5 +77,10 @@ variable "ssh_public_key_path" {
 variable "vm_user" {
   description = "Administrative user for laboratory VMs"
   type        = string
-  default     = "username"
+  default     = "ubuntu"
+}
+
+variable "ssh_jump" {
+  description = "SSH jump target (host or user@host) for guest access"
+  type        = string
 }

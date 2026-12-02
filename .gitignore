@@ -35,3 +35,9 @@ crash.*.log
 /ansible/one-deploy/.one-deploy/
 /ansible/one-deploy/secrets.yml
 /ansible/one-deploy/.vault-password
+
+# Local deployment configuration and credentials
+/.env
+/.env.*
+!/.env.example
+/ansible/one-deploy/group_vars/all/vault.yml

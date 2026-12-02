@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-URI = 'qemu+ssh://vmhost/system'
+URI = None
 
 def agent(vm, command, arguments=None):
     request = {'execute': command}
@@ -47,10 +47,14 @@ def key_for(item):
     raise RuntimeError(f'{name}: guest key unavailable: {last}')
 
 def main():
-    nodes = json.loads(pathlib.Path(sys.argv[1]).read_text())
+    global URI
+    if len(sys.argv) != 4:
+        raise SystemExit("Usage: guest-keys.py LIBVIRT_URI NODES_JSON KNOWN_HOSTS")
+    URI = sys.argv[1]
+    nodes = json.loads(pathlib.Path(sys.argv[2]).read_text())
     if not nodes:
         raise SystemExit('No guests in Terraform output')
-    out = pathlib.Path(sys.argv[2])
+    out = pathlib.Path(sys.argv[3])
     with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
         keys = list(pool.map(key_for, sorted(nodes.items())))
     temporary = out.with_suffix('.tmp')
