@@ -23,3 +23,11 @@ crash.*.log
 
 # Generated Ansible inventories
 /ansible/inventory/*.generated.yml
+
+# Local Python environments
+/.venv/
+
+# OneDeploy generated state and credentials
+/ansible/one-deploy/.one-deploy/
+/ansible/one-deploy/secrets.yml
+/ansible/one-deploy/.vault-password
