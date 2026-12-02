@@ -153,6 +153,18 @@
     group: "{{ lab_nfs_gid | string }}"
     mode: "0755"
 
+- name: Create OpenNebula shared datastore directories
+  ansible.builtin.file:
+    path: "{{ lab_nfs_export_path }}/{{ item }}"
+    state: directory
+    owner: "{{ lab_nfs_uid | string }}"
+    group: "{{ lab_nfs_gid | string }}"
+    mode: "0755"
+  loop:
+    - "0"
+    - "1"
+    - "2"
+
 - name: Ensure NFS exports configuration directory exists
   ansible.builtin.file:
     path: /etc/exports.d

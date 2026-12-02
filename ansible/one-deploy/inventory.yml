@@ -8,12 +8,84 @@ all:
     ansible_python_interpreter: /usr/bin/python3
     ansible_become: true
 
+    one_version: "7.4"
+    one_edition: Community
+
+    db_backend: SQLite
+
+    ensure_hostname: false
+    ensure_hosts: false
+
+    features:
+      gate: true
+      flow: true
+      form: true
+      gui: true
+      prometheus: false
+      ceph: false
+      evpn: false
+      ks: false
+
+    ds:
+      mode: shared
+      config:
+        mounts:
+          - type: system
+            path: /mnt/onelab-datastores/0
+          - type: image
+            path: /mnt/onelab-datastores/1
+          - type: file
+            path: /mnt/onelab-datastores/2
+
+    fstab:
+      - src: "10.150.1.30:/srv/onelab/datastores"
+        path: /mnt/onelab-datastores
+        fstype: nfs
+        opts: "rw,hard,vers=4.2,proto=tcp,_netdev"
+        owner: 9869
+        group: 9869
+        mode: "0755"
+
+    vn: {}
+#      workload:
+#        managed: true
+#        template:
+#          VN_MAD: ovswitch
+#          BRIDGE: ovs-workload
+#          PHYDEV: workload0
+#          VLAN_ID: "100"
+#          AUTOMATIC_VLAN_ID: "NO"
+#          AR:
+#            TYPE: IP4
+#            IP: 10.150.2.100
+#            SIZE: 100
+#          NETWORK_ADDRESS: 10.150.2.0
+#          NETWORK_MASK: 255.255.255.0
+    # OD-001: Explicit managed attributes for Ansible 2.19 compatibility.
+    opennebula_hooks:
+      - template:
+          NAME: autostart_host
+        managed: true
+
+      - template:
+          NAME: autostart_vm
+        managed: true
+
 frontend:
   hosts:
     one-fe01:
       ansible_host: 10.150.0.10
 
 node:
+  vars:
+    # Explicit hypervisor selection.
+    node_hv: kvm
+
+    # OD-002: Avoid premature delegate_to evaluation
+    # with Ansible Core 2.19.
+    # This lab has a single standalone frontend.
+    #leader: "{{ groups['frontend'] | first }}"
+
   hosts:
     one-kvm01:
       ansible_host: 10.150.0.21
