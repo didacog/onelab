@@ -1,0 +1,116 @@
+---
+- name: Validate compute node inventory
+  ansible.builtin.assert:
+    that:
+      - lab_role == "kvm"
+      - lab_interfaces.workload is defined
+      - lab_interfaces.workload.addresses | length == 0
+      - lab_interfaces.workload.name != lab_interfaces.mgmt.name
+      - lab_interfaces.workload.name != lab_interfaces.storage.name
+
+- name: Read existing Netplan configuration
+  ansible.builtin.command: netplan get
+  register: lab_netplan_config
+  changed_when: false
+  check_mode: false
+
+- name: Parse Netplan configuration
+  ansible.builtin.set_fact:
+    lab_netplan: "{{ lab_netplan_config.stdout | from_yaml }}"
+
+- name: Validate workload interface definition
+  ansible.builtin.assert:
+    that:
+      - lab_netplan.network.ethernets.workload is defined
+      - >
+        lab_netplan.network.ethernets.workload['set-name']
+        == lab_interfaces.workload.name
+      - >
+        lab_netplan.network.ethernets.workload.match.macaddress
+        == lab_interfaces.workload.mac
+
+- name: Install Open vSwitch
+  ansible.builtin.apt:
+    name: openvswitch-switch
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Enable Open vSwitch
+  ansible.builtin.systemd_service:
+    name: openvswitch-switch
+    enabled: true
+    state: started
+
+- name: Configure persistent OVS workload network
+  ansible.builtin.template:
+    src: workload.yaml.j2
+    dest: "{{ lab_ovs_netplan_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+    backup: true
+  register: lab_ovs_config
+
+- name: Validate Netplan configuration
+  ansible.builtin.command: netplan generate
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Apply Netplan configuration
+  ansible.builtin.command: netplan apply
+  when:
+    - lab_ovs_config.changed
+    - not ansible_check_mode
+
+- name: Verify workload port bridge membership
+  ansible.builtin.command:
+    argv:
+      - ovs-vsctl
+      - port-to-br
+      - "{{ lab_interfaces.workload.name }}"
+  register: lab_ovs_port_bridge
+  changed_when: false
+  failed_when: >
+    lab_ovs_port_bridge.rc != 0 or
+    lab_ovs_port_bridge.stdout != lab_ovs_bridge
+  when: not ansible_check_mode
+
+- name: Verify OVS datapath type
+  ansible.builtin.command:
+    argv:
+      - ovs-vsctl
+      - get
+      - Bridge
+      - "{{ lab_ovs_bridge }}"
+      - datapath_type
+  register: lab_ovs_datapath
+  changed_when: false
+  failed_when: >
+    lab_ovs_datapath.rc != 0 or
+    lab_ovs_datapath.stdout not in ['system', '"system"', '""']
+  when: not ansible_check_mode
+
+- name: Inspect workload interface addresses
+  ansible.builtin.command:
+    argv:
+      - ip
+      - -j
+      - addr
+      - show
+      - dev
+      - "{{ item }}"
+  loop:
+    - "{{ lab_interfaces.workload.name }}"
+    - "{{ lab_ovs_bridge }}"
+  register: lab_ovs_addresses
+  changed_when: false
+  failed_when: >
+    lab_ovs_addresses.rc != 0 or
+    (
+      (lab_ovs_addresses.stdout | from_json)[0].addr_info
+      | length
+    ) != 0 or
+    'UP' not in
+    (lab_ovs_addresses.stdout | from_json)[0].flags
+  when: not ansible_check_mode

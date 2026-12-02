@@ -1,0 +1,22 @@
+# Managed by Ansible.
+network:
+  version: 2
+
+  ethernets:
+    workload:
+      dhcp4: false
+      dhcp6: false
+      accept-ra: false
+      link-local: []
+      optional: true
+
+  bridges:
+    {{ lab_ovs_bridge }}:
+      interfaces:
+        - workload
+      dhcp4: false
+      dhcp6: false
+      accept-ra: false
+      link-local: []
+      optional: true
+      openvswitch: {}

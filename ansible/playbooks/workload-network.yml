@@ -1,0 +1,10 @@
+---
+- name: Configure persistent OVS workload networking
+  hosts: kvm
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+
+  roles:
+    - ovs_workload

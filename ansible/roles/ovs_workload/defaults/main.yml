@@ -1,0 +1,3 @@
+---
+lab_ovs_bridge: ovs-workload
+lab_ovs_netplan_file: /etc/netplan/90-onelab-ovs.yaml
