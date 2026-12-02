@@ -1,33 +1,37 @@
 # Terraform working directories
 **/.terraform/*
 
-# Terraform state
+# Terraform state and locks
 *.tfstate
 *.tfstate.*
 .terraform.tfstate.lock.info
 
-# Local variables
+# Local Terraform variables
 *.tfvars
 *.tfvars.json
 !*.tfvars.example
 
-# Saved plans
+# Saved plans and crash logs
 *.tfplan
-
-# Crash logs
 crash.log
 crash.*.log
+
+# Local tools, environments and runtime state
+/.tools/
+/.onelab/
+/.venv/
+
+# Python
+**/__pycache__/
 
 # macOS
 .DS_Store
 
 # Generated Ansible inventories
 /ansible/inventory/*.generated.yml
+/ansible/inventory/.lab-generated.*
 
-# Local Python environments
-/.venv/
-
-# OneDeploy generated state and credentials
+# OneDeploy generated state and local credentials
 /ansible/one-deploy/.one-deploy/
 /ansible/one-deploy/secrets.yml
 /ansible/one-deploy/.vault-password

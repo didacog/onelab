@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="790" viewBox="0 0 1200 790" role="img" aria-labelledby="title desc">
+  <title id="title">onelab — nested OpenNebula cloud</title>
+  <desc id="desc">macOS or Linux controller connects over SSH to vmhost, an Ubuntu KVM host. Five VMs share management, storage, and workload networks. Two KVM nodes host future workloads using Open vSwitch; the storage VM provides NFS datastores.</desc>
+  <defs>
+    <style>
+      text{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;fill:#182b3a}
+      .title{font-size:28px;font-weight:700}.sub{font-size:13px;fill:#536878}.head{font-size:17px;font-weight:700}.label{font-size:14px;font-weight:600}.small{font-size:12px;fill:#465d6d}.tiny{font-size:11px;fill:#465d6d}
+      .frame{fill:#fff;stroke:#9badb9;stroke-width:1.4}.node{fill:#fff;stroke:#9badb9;stroke-width:1.4}.mgmt{stroke:#2072a8;stroke-width:2.5;fill:none}.storage{stroke:#16816f;stroke-width:2.5;fill:none}.work{stroke:#9869b4;stroke-width:2.5;fill:none}
+    </style>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#536878"/></marker>
+  </defs>
+  <rect width="1200" height="790" fill="#f7f9fb"/>
+  <text x="34" y="42" class="title">onelab / OpenNebula cloud lab</text>
+  <text x="35" y="65" class="sub">Qualified installation baseline · OpenNebula 7.4.1 CE · Ubuntu 24.04 LTS · nested KVM</text>
+  <rect x="34" y="85" width="1132" height="98" rx="9" class="frame"/>
+  <text x="53" y="110" class="head">Controller — arale (macOS) or Linux</text>
+  <text x="53" y="132" class="small">Makefile · Terraform 1.17.2 · libvirt provider 0.9.9 · Ansible Core 2.22 / OneDeploy Core 2.18</text>
+  <text x="53" y="154" class="small">Git repository + pinned submodule · Terraform state kept locally · SSH ProxyJump via vmhost</text>
+  <rect x="870" y="101" width="275" height="65" rx="6" fill="#e9f2f9" stroke="#b2cfe2"/>
+  <text x="887" y="124" class="label">Sunstone / FireEdge</text>
+  <text x="887" y="145" class="small">localhost:2616 → frontend:2616</text>
+  <path d="M600 183 V213" stroke="#536878" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="34" y="214" width="1132" height="518" rx="10" fill="#edf2f5" stroke="#7c92a2" stroke-width="1.7"/>
+  <text x="53" y="243" class="head">vmhost / physical L0 hypervisor</text>
+  <text x="53" y="264" class="small">Ubuntu 24.04 · 8 cores / 16 threads · 62 GiB usable RAM · libvirt + nested KVM</text>
+  <rect x="53" y="278" width="1094" height="34" rx="5" fill="#dceaf5" stroke="#8eb9d6"/>
+  <text x="65" y="299" class="label">Management NAT</text><text x="248" y="299" class="small">virbr-one-mgmt · 10.150.0.0/24 · gateway .1</text>
+  <path d="M153 312 V343 M377 312 V343 M601 312 V343 M825 312 V343 M1049 312 V343" class="mgmt"/>
+  <g>
+    <rect x="53" y="343" width="200" height="177" rx="7" class="node"/>
+    <text x="67" y="368" class="head">one-fe01</text>
+    <text x="67" y="389" class="small">mgmt .10 · storage .10</text>
+    <text x="67" y="409" class="small">4 vCPU · 16 GiB · 100 GiB</text>
+    <text x="67" y="435" class="label">OpenNebula frontend</text>
+    <text x="67" y="455" class="small">oned / SQLite · FireEdge</text>
+    <text x="67" y="473" class="small">OneFlow · OneGate · OneForm</text>
+    <text x="67" y="494" class="small">NFS: image + file DS (1, 2)</text>
+  </g>
+  <g>
+    <rect x="277" y="343" width="200" height="177" rx="7" class="node"/>
+    <text x="291" y="368" class="head">one-kvm01</text>
+    <text x="291" y="389" class="small">mgmt .21 · storage .21</text>
+    <text x="291" y="409" class="small">4 vCPU · 12 GiB · 80 GiB</text>
+    <text x="291" y="435" class="label">KVM / libvirt</text>
+    <text x="291" y="455" class="small">NFS: system + image DS (0, 1)</text>
+    <rect x="291" y="470" width="172" height="35" rx="4" fill="#efe5f6" stroke="#bd9bd1"/>
+    <text x="377" y="492" class="small" text-anchor="middle">ovs-workload ↔ workload0</text>
+  </g>
+  <g>
+    <rect x="501" y="343" width="200" height="177" rx="7" class="node"/>
+    <text x="515" y="368" class="head">one-kvm02</text>
+    <text x="515" y="389" class="small">mgmt .22 · storage .22</text>
+    <text x="515" y="409" class="small">4 vCPU · 12 GiB · 80 GiB</text>
+    <text x="515" y="435" class="label">KVM / libvirt</text>
+    <text x="515" y="455" class="small">NFS: system + image DS (0, 1)</text>
+    <rect x="515" y="470" width="172" height="35" rx="4" fill="#efe5f6" stroke="#bd9bd1"/>
+    <text x="601" y="492" class="small" text-anchor="middle">ovs-workload ↔ workload0</text>
+  </g>
+  <g>
+    <rect x="725" y="343" width="200" height="177" rx="7" class="node"/>
+    <text x="739" y="368" class="head">one-storage01</text>
+    <text x="739" y="389" class="small">mgmt .30 · storage .30</text>
+    <text x="739" y="409" class="small">2 vCPU · 4 GiB · 20 GiB</text>
+    <text x="739" y="435" class="label">NFSv4.2 / ext4</text>
+    <text x="739" y="455" class="small">200 GiB data disk (vdb)</text>
+    <text x="739" y="475" class="small">/srv/onelab/datastores</text>
+    <text x="739" y="494" class="small">root_squash · DS 0 / 1 / 2</text>
+  </g>
+  <g>
+    <rect x="949" y="343" width="198" height="177" rx="7" class="node"/>
+    <text x="963" y="368" class="head">one-ops01</text>
+    <text x="963" y="389" class="small">mgmt .40</text>
+    <text x="963" y="409" class="small">2 vCPU · 4 GiB · 40 GiB</text>
+    <text x="963" y="435" class="label">Operations node</text>
+    <text x="963" y="455" class="small">OS baseline installed</text>
+    <text x="963" y="475" class="small">Monitoring stack deferred</text>
+  </g>
+  <path d="M153 520 V546 M329 520 V546 M553 520 V546 M825 520 V546" class="storage"/>
+  <rect x="53" y="546" width="1094" height="33" rx="5" fill="#dceee9" stroke="#91c1b6"/>
+  <text x="65" y="567" class="label">Shared storage</text><text x="248" y="567" class="small">virbr-one-stor · 10.150.1.0/24 · isolated · NFS source 10.150.1.30</text>
+  <path d="M425 520 V605 M649 520 V605" class="work" stroke-dasharray="5 4"/>
+  <rect x="53" y="605" width="1094" height="33" rx="5" fill="#ede4f4" stroke="#bd9bd1"/>
+  <text x="65" y="626" class="label">Workload L2 transport</text><text x="248" y="626" class="small">virbr-one-work · no host IP · VLAN trunk · OpenNebula VNETs / L2 VMs not yet created</text>
+  <rect x="53" y="654" width="1094" height="56" rx="5" fill="#fff" stroke="#b5c3cb"/>
+  <text x="65" y="674" class="label">libvirt pool: onelab</text>
+  <text x="65" y="694" class="small">/var/lib/libvirt/images/onelab · protected Ubuntu base QCOW2 + thin overlays, seed ISOs and the storage VM data disk</text>
+  <text x="35" y="761" class="sub">Five L1 guests · 16 vCPU / 48 GiB nominal allocations · VM workloads, migration and advanced features remain unqualified.</text>
+</svg>

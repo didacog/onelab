@@ -1,0 +1,22 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+.NOTPARALLEL:
+.PHONY: help deps check vault deploy destroy status ui keys backup-state
+
+help:
+	@printf '%s\n' \
+	  'make deps         Install controller dependencies (macOS / supported Linux)' \
+	  'make check        Read-only configuration / connectivity checks' \
+	  'make vault        Create local encrypted OneDeploy credentials (if absent)' \
+	  'make deploy       Provision infrastructure and deploy OpenNebula' \
+	  'make destroy      Delete lab VMs, disks and networks; retain base image/pool' \
+	  'make keys         Refresh trusted guest SSH keys without redeploying' \
+	  'make status       Show lab resource state and OpenNebula status' \
+	  'make ui           Open a local SSH tunnel to Sunstone (Ctrl-C to close)' \
+	  'make backup-state Save a private local Terraform state snapshot'
+
+deps:
+	@bash scripts/deps.sh
+
+check vault deploy destroy status ui keys backup-state:
+	@bash scripts/onelab.sh $@
