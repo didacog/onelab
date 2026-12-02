@@ -1,0 +1,39 @@
+---
+- name: Validate NFS client inventory
+  ansible.builtin.assert:
+    that:
+      - lab_role in lab_nfs_client_groups
+      - lab_interfaces.storage is defined
+      - groups['storage'] | length == 1
+
+- name: Resolve NFS server from inventory
+  ansible.builtin.set_fact:
+    lab_nfs_server: "{{ groups['storage'] | first }}"
+
+- name: Resolve NFS server storage address
+  ansible.builtin.set_fact:
+    lab_nfs_server_address: >-
+      {{ hostvars[lab_nfs_server].lab_interfaces.storage.addresses[0].split('/')[0] }}
+
+- name: Install NFS client packages
+  ansible.builtin.apt:
+    name: "{{ lab_nfs_client_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Verify NFS server connectivity
+  ansible.builtin.wait_for:
+    host: "{{ lab_nfs_server_address }}"
+    port: 2049
+    state: started
+    timeout: "{{ lab_nfs_connection_timeout }}"
+  when: not ansible_check_mode
+
+- name: Report NFS client configuration
+  ansible.builtin.debug:
+    msg:
+      server: "{{ lab_nfs_server }}"
+      address: "{{ lab_nfs_server_address }}"
+      export: "{{ lab_nfs_export_path }}"
+      version: "{{ lab_nfs_version }}"

@@ -1,0 +1,6 @@
+# Managed by Ansible.
+{% for group in lab_nfs_client_groups %}
+{% for node in groups[group] | sort %}
+{{ lab_nfs_export_path }} {{ hostvars[node].lab_interfaces.storage.addresses[0].split('/')[0] }}({{ lab_nfs_export_options }})
+{% endfor %}
+{% endfor %}

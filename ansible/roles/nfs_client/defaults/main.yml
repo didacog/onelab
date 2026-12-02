@@ -1,0 +1,5 @@
+---
+lab_nfs_client_packages:
+  - nfs-common
+
+lab_nfs_connection_timeout: 15

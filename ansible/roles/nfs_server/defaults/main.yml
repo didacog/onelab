@@ -1,0 +1,8 @@
+---
+lab_nfs_disk_key: vdb
+lab_nfs_filesystem: ext4
+lab_nfs_label: ONELAB_NFS
+
+lab_nfs_export_options: "rw,sync,root_squash,no_subtree_check,mountpoint={{ lab_nfs_mountpoint }}"
+
+lab_nfs_allow_format: false

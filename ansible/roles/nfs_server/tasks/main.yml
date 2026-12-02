@@ -1,0 +1,193 @@
+---
+- name: Validate storage inventory
+  ansible.builtin.assert:
+    that:
+      - lab_role == "storage"
+      - lab_nfs_disk_key in lab_data_disks
+
+- name: Resolve storage device from inventory
+  ansible.builtin.set_fact:
+    lab_nfs_device: "{{ lab_data_disks[lab_nfs_disk_key].device }}"
+    lab_nfs_capacity_gib: "{{ lab_data_disks[lab_nfs_disk_key].capacity_gib }}"
+
+- name: Inspect storage device
+  ansible.builtin.command:
+    argv:
+      - lsblk
+      - --json
+      - --bytes
+      - --output
+      - PATH,TYPE,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINTS
+      - "{{ lab_nfs_device }}"
+  register: lab_nfs_lsblk
+  changed_when: false
+  check_mode: false
+
+- name: Parse storage device metadata
+  ansible.builtin.set_fact:
+    lab_nfs_disk: "{{ (lab_nfs_lsblk.stdout | from_json).blockdevices[0] }}"
+
+- name: Validate storage device identity and capacity
+  ansible.builtin.assert:
+    that:
+      - lab_nfs_disk.path == lab_nfs_device
+      - lab_nfs_disk.type == "disk"
+      - lab_nfs_disk.size | int == (lab_nfs_capacity_gib | int * 1073741824)
+      - lab_nfs_disk.children | default([]) | length == 0
+      - lab_nfs_disk.mountpoints | reject('none') | difference([lab_nfs_mountpoint]) | length == 0
+      - >
+        lab_nfs_disk.fstype == none or
+        (
+          lab_nfs_disk.fstype == lab_nfs_filesystem and
+          lab_nfs_disk.label == lab_nfs_label
+        )
+    fail_msg: "Unexpected storage device configuration. Refusing to continue."
+
+- name: Inspect filesystem signatures
+  ansible.builtin.command:
+    argv:
+      - wipefs
+      - --no-act
+      - --noheadings
+      - --output
+      - TYPE
+      - "{{ lab_nfs_device }}"
+  register: lab_nfs_signatures
+  changed_when: false
+  check_mode: false
+
+- name: Check initialization authorization
+  ansible.builtin.assert:
+    that:
+      - lab_nfs_allow_format | bool
+      - lab_nfs_signatures.stdout | trim | length == 0
+      - lab_nfs_disk.mountpoints | reject('none') | list | length == 0
+    fail_msg: "Disk initialization is not authorized or the disk is not empty."
+  when: lab_nfs_disk.fstype == none
+
+- name: Check existing target mount
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --noheadings
+      - --mountpoint
+      - "{{ lab_nfs_mountpoint }}"
+  register: lab_nfs_existing_mount
+  changed_when: false
+  failed_when: lab_nfs_existing_mount.rc not in [0, 1]
+  check_mode: false
+
+- name: Refuse conflicting mount
+  ansible.builtin.assert:
+    that:
+      - >
+        lab_nfs_existing_mount.rc == 1 or
+        lab_nfs_mountpoint in lab_nfs_disk.mountpoints
+    fail_msg: "The target mountpoint belongs to another filesystem."
+
+- name: Install NFS server packages
+  ansible.builtin.apt:
+    name:
+      - nfs-kernel-server
+      - e2fsprogs
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Initialize new storage filesystem
+  community.general.filesystem:
+    dev: "{{ lab_nfs_device }}"
+    fstype: "{{ lab_nfs_filesystem }}"
+    opts: "-L {{ lab_nfs_label }}"
+    force: false
+  when: lab_nfs_disk.fstype == none
+
+- name: Read filesystem UUID
+  ansible.builtin.command:
+    argv:
+      - blkid
+      - -s
+      - UUID
+      - -o
+      - value
+      - "{{ lab_nfs_device }}"
+  register: lab_nfs_uuid
+  changed_when: false
+
+- name: Validate filesystem UUID
+  ansible.builtin.assert:
+    that:
+      - lab_nfs_uuid.stdout | trim | length > 0
+
+- name: Create storage mountpoint
+  ansible.builtin.file:
+    path: "{{ lab_nfs_mountpoint }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Mount storage filesystem persistently
+  ansible.posix.mount:
+    path: "{{ lab_nfs_mountpoint }}"
+    src: "UUID={{ lab_nfs_uuid.stdout | trim }}"
+    fstype: "{{ lab_nfs_filesystem }}"
+    opts: defaults,noatime
+    dump: "0"
+    passno: "2"
+    state: mounted
+
+- name: Verify storage filesystem is mounted
+  ansible.builtin.command:
+    argv:
+      - mountpoint
+      - -q
+      - "{{ lab_nfs_mountpoint }}"
+  changed_when: false
+
+- name: Create OpenNebula datastore export
+  ansible.builtin.file:
+    path: "{{ lab_nfs_export_path }}"
+    state: directory
+    owner: "{{ lab_nfs_uid | string }}"
+    group: "{{ lab_nfs_gid | string }}"
+    mode: "0755"
+
+- name: Ensure NFS exports configuration directory exists
+  ansible.builtin.file:
+    path: /etc/exports.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure NFS exports
+  ansible.builtin.template:
+    src: onelab.exports.j2
+    dest: /etc/exports.d/onelab.exports
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload NFS exports
+
+- name: Enable and start NFS server
+  ansible.builtin.systemd_service:
+    name: nfs-kernel-server
+    enabled: true
+    state: started
+
+- name: Apply pending NFS configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Inspect active NFS exports
+  ansible.builtin.command:
+    argv:
+      - exportfs
+      - -v
+  register: lab_nfs_exports
+  changed_when: false
+
+- name: Verify datastore export
+  ansible.builtin.assert:
+    that:
+      - lab_nfs_export_path in lab_nfs_exports.stdout

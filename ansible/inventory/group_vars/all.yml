@@ -1,0 +1,12 @@
+---
+lab_nfs_mountpoint: /srv/onelab
+lab_nfs_export_path: "{{ lab_nfs_mountpoint }}/datastores"
+
+lab_nfs_uid: 9869
+lab_nfs_gid: 9869
+
+lab_nfs_version: "4.2"
+
+lab_nfs_client_groups:
+  - frontend
+  - kvm

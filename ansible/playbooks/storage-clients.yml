@@ -1,0 +1,9 @@
+---
+- name: Prepare shared storage clients
+  hosts: frontend:kvm
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+
+  roles:
+    - nfs_client
