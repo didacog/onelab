@@ -12,8 +12,7 @@ network:
 
   bridges:
     {{ lab_ovs_bridge }}:
-      interfaces:
-        - workload
+      interfaces: []
       dhcp4: false
       dhcp6: false
       accept-ra: false

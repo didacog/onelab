@@ -63,6 +63,40 @@
     - lab_ovs_config.changed
     - not ansible_check_mode
 
+- name: Inspect configured OVS ports
+  ansible.builtin.command:
+    argv:
+      - ovs-vsctl
+      - list-ports
+      - "{{ lab_ovs_bridge }}"
+  register: lab_ovs_ports
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Remove invalid Netplan-generated port
+  ansible.builtin.command:
+    argv:
+      - ovs-vsctl
+      - --if-exists
+      - del-port
+      - "{{ lab_ovs_bridge }}"
+      - workload
+  when:
+    - not ansible_check_mode
+    - "'workload' in lab_ovs_ports.stdout_lines"
+
+- name: Ensure actual workload interface is attached
+  ansible.builtin.command:
+    argv:
+      - ovs-vsctl
+      - --may-exist
+      - add-port
+      - "{{ lab_ovs_bridge }}"
+      - "{{ lab_interfaces.workload.name }}"
+  when:
+    - not ansible_check_mode
+    - lab_interfaces.workload.name not in lab_ovs_ports.stdout_lines
+
 - name: Verify workload port bridge membership
   ansible.builtin.command:
     argv:
@@ -113,4 +147,36 @@
     ) != 0 or
     'UP' not in
     (lab_ovs_addresses.stdout | from_json)[0].flags
+  when: not ansible_check_mode
+
+- name: Detect invalid OVS interfaces
+  ansible.builtin.command:
+    argv:
+      - ovs-vsctl
+      - --data=bare
+      - --no-heading
+      - --columns=name
+      - find
+      - Interface
+      - ofport=-1
+  register: lab_ovs_invalid_ports
+  changed_when: false
+  failed_when: >
+    lab_ovs_invalid_ports.rc != 0 or
+    (lab_ovs_invalid_ports.stdout | trim | length) != 0
+  when: not ansible_check_mode
+
+- name: Verify workload OpenFlow port
+  ansible.builtin.command:
+    argv:
+      - ovs-vsctl
+      - get
+      - Interface
+      - "{{ lab_interfaces.workload.name }}"
+      - ofport
+  register: lab_ovs_ofport
+  changed_when: false
+  failed_when: >
+    lab_ovs_ofport.rc != 0 or
+    (lab_ovs_ofport.stdout | int(-1)) <= 0
   when: not ansible_check_mode
