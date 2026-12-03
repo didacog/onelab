@@ -5,6 +5,7 @@ load_config() {
   local key i
   local keys=(VMHOST VMHOST_USER VM_USERNAME VM_SSH_PUBLIC_KEY_FILE
     VMHOST_STORAGE_PATH VMHOST_STORAGE_MOUNT SUNSTONE_LOCAL_PORT
+    VM_PCI_HOST_DEVICES
     ONEADMIN_PASSWORD ONELAB_VAULT_FILE ANSIBLE_VAULT_PASSWORD_FILE)
   local saved_keys=() saved_values=()
   for key in "${keys[@]}"; do
@@ -31,6 +32,7 @@ load_config() {
   VMHOST_STORAGE_PATH=${VMHOST_STORAGE_PATH:-/var/lib/libvirt/images/onelab}
   VMHOST_STORAGE_MOUNT=${VMHOST_STORAGE_MOUNT:-/}
   SUNSTONE_LOCAL_PORT=${SUNSTONE_LOCAL_PORT:-2616}
+  VM_PCI_HOST_DEVICES=${VM_PCI_HOST_DEVICES:-'{}'}
   ONEADMIN_PASSWORD=${ONEADMIN_PASSWORD:-}
   ONELAB_VAULT_FILE=${ONELAB_VAULT_FILE:-$ROOT/.onelab/vault.yml}
   ANSIBLE_VAULT_PASSWORD_FILE=${ANSIBLE_VAULT_PASSWORD_FILE:-}
@@ -70,9 +72,31 @@ prepare_terraform_env() {
   for file in "$TF"/terraform.tfvars "$TF"/terraform.tfvars.json "$TF"/*.auto.tfvars "$TF"/*.auto.tfvars.json; do
     [[ ! -e "$file" ]] || fail "Unsupported Terraform variable file: $file"
   done
+  # Validate optional PCI assignments before exporting Terraform inputs.
+  command -v jq >/dev/null || fail 'Missing jq; run make deps.'
+
+  jq -es '
+    length == 1 and
+    (.[0] |
+      type == "object" and
+      all(to_entries[];
+        (.key == "one-kvm01" or .key == "one-kvm02") and
+        (.value |
+          type == "array" and
+          all(.[];
+            type == "string" and
+            test("^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[01][0-9a-fA-F]\\.[0-7]$")
+          )
+        )
+      ) and
+      ([.[][] | ascii_downcase] | length == (unique | length))
+    )
+  ' <<< "$VM_PCI_HOST_DEVICES" >/dev/null ||
+    fail 'Invalid VM_PCI_HOST_DEVICES: expected unique PCI addresses assigned to KVM compute nodes.'
   export TF_VAR_libvirt_uri="$TF_URI"
   export TF_VAR_pool_path="$VMHOST_STORAGE_PATH"
   export TF_VAR_vm_user="$VM_USERNAME"
   export TF_VAR_ssh_public_key_path="$VM_SSH_PUBLIC_KEY_FILE"
   export TF_VAR_ssh_jump="$SSH_TARGET"
+  export TF_VAR_pci_host_devices="$VM_PCI_HOST_DEVICES"
 }

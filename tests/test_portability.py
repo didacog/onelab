@@ -39,6 +39,7 @@ if name == 'terraform':
         else:
             values = {k[7:]:{'value':v} for k,v in os.environ.items() if k.startswith('TF_VAR_')}
             values['pool_name']={'value':'onelab'}
+            if 'pci_host_devices' in values: values['pci_host_devices']['value']=json.loads(values['pci_host_devices']['value'])
             if os.environ.get('TEST_PLAN_BAD_TARGET'): values['libvirt_uri']['value']='wrong'
             actions = json.loads(os.environ.get('TEST_PLAN_ACTIONS','[]'))
             print(json.dumps({'variables':values,'resource_changes':actions}))
@@ -61,8 +62,12 @@ elif name == 'virsh':
         if request['execute']=='guest-exec': result={'pid':1}
         else: result={'exited':True,'exitcode':0,'out-data':base64.b64encode(b'ssh-ed25519 YWJj test').decode()}
         print(json.dumps({'return':result}))
-elif name in ('ssh','ssh-keygen'):
+elif name in ('ssh','ssh-keygen','scp'):
     assert secret is None, 'credential in ssh environment'
+    if name == 'ssh' and any('mktemp /tmp/onelab-gpu.' in a for a in args):
+        print('/tmp/onelab-gpu.ABC123xy')
+    if name == 'ssh' and '/usr/local/sbin/onelab-gpu' in args and 'vfio' in args and os.environ.get('TEST_GPU_FAIL'):
+        sys.exit(1)
 elif name in ('ansible-playbook','ansible'):
     if 'opennebula.deploy.main' in args and '--syntax-check' not in args:
         assert secret == expected, 'wrong or missing OneDeploy credential'
@@ -92,7 +97,7 @@ class Portability(unittest.TestCase):
         mock.chmod(0o755)
         bin_dir = self.root/'.tools/bin'
         bin_dir.mkdir(parents=True)
-        for cmd in ('terraform','virsh','ssh','ssh-keygen'):
+        for cmd in ('terraform','virsh','ssh','ssh-keygen','scp'):
             (bin_dir/cmd).symlink_to(mock)
         for name in ('infrastructure','one-deploy'):
             envbin = self.root/'.venv'/name/'bin'
@@ -102,7 +107,7 @@ class Portability(unittest.TestCase):
         key = self.root/'id.pub'
         key.write_text('ssh-ed25519 YWJj test\n')
         (self.root/'.env').write_text(f'VMHOST=vmhost\nVMHOST_USER=labuser\nVM_USERNAME=ubuntu\nVM_SSH_PUBLIC_KEY_FILE="{key}"\n')
-        self.env = {k:v for k,v in os.environ.items() if not k.startswith(('TF_','VMHOST','VM_USERNAME','VM_SSH','ONEADMIN','ONELAB','ANSIBLE_','SUNSTONE_'))}
+        self.env = {k:v for k,v in os.environ.items() if not k.startswith(('TF_','VMHOST','VM_USERNAME','VM_SSH','VM_PCI','ONEADMIN','ONELAB','ANSIBLE_','SUNSTONE_'))}
         self.env.update(TEST_ROOT=str(self.root), TEST_PYTHON=sys.executable,
                         TEST_PASSWORD=PASSWORD, TEST_VIR_URI='qemu+ssh://labuser@vmhost/system')
         self.fixture()
@@ -191,6 +196,39 @@ class Portability(unittest.TestCase):
         calls=[c for c in self.calls() if c[0]=='ansible-vault']
         self.assertEqual(len(calls),1)
         self.assertIn('--vault-password-file',calls[0][1])
+
+    def test_gpu_configuration_rejected(self):
+        for pci in ('bad', '{"one-fe01":["0000:01:00.0"]}',
+                    '{"one-kvm01":["0000:01:00.0","0000:01:00.0"]}',
+                    '{"one-kvm01":["0000:01:00.8"]}'):
+            self.assertNotEqual(self.run_wrapper('plan',VM_PCI_HOST_DEVICES=pci).returncode,0)
+        self.assertFalse(self.calls())
+
+    def test_gpu_deploy_order_and_failure(self):
+        pci=json.dumps({'one-kvm01':[f'0000:01:00.{i}' for i in range(4)]})
+        self.assertNotEqual(self.run_wrapper('deploy',VM_PCI_HOST_DEVICES=pci,ONEADMIN_PASSWORD=PASSWORD,TEST_GPU_FAIL='1').returncode,0)
+        calls=self.calls()
+        self.assertFalse(any(c[0]=='terraform' and 'apply' in c[1] for c in calls))
+        self.assertTrue(any(c[0]=='ssh' and 'vfio' in c[1] for c in calls))
+        (self.root/'calls').unlink()
+        self.assert_ok(self.run_wrapper('deploy',VM_PCI_HOST_DEVICES=pci,ONEADMIN_PASSWORD=PASSWORD))
+        calls=self.calls()
+        plan=next(i for i,c in enumerate(calls) if c[0]=='terraform' and 'plan' in c[1])
+        install=next(i for i,c in enumerate(calls) if c[0]=='ssh' and 'install' in c[1])
+        vfio=next(i for i,c in enumerate(calls) if c[0]=='ssh' and 'vfio' in c[1])
+        apply=next(i for i,c in enumerate(calls) if c[0]=='terraform' and 'apply' in c[1])
+        self.assertLess(plan,install)
+        self.assertLess(install,vfio)
+        self.assertLess(vfio,apply)
+
+    def test_cpu_deploy_never_calls_gpu(self):
+        self.assert_ok(self.run_wrapper('deploy',VM_PCI_HOST_DEVICES='{}',ONEADMIN_PASSWORD=PASSWORD))
+        self.assertFalse(any(c[0]=='scp' or '/usr/local/sbin/onelab-gpu' in c[1] for c in self.calls()))
+
+    def test_gpu_preview_never_calls_gpu(self):
+        pci=json.dumps({'one-kvm01':[f'0000:01:00.{i}' for i in range(4)]})
+        self.assert_ok(self.run_wrapper('plan',VM_PCI_HOST_DEVICES=pci))
+        self.assertFalse(any(c[0]=='scp' or '/usr/local/sbin/onelab-gpu' in c[1] for c in self.calls()))
 
     def test_inventory_drift_rejected(self):
         inv=self.root/'fixture.yml'

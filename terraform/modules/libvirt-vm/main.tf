@@ -31,6 +31,28 @@ resource "libvirt_domain" "vm" {
   }
 
   devices = {
+    hostdevs = length(var.vm.pci_host_devices) > 0 ? [
+      for pci in var.vm.pci_host_devices : {
+        managed = false
+
+        # Compute-only passthrough: disable firmware option ROMs.
+        rom = {
+          enabled = "no"
+        }
+
+        subsys_pci = {
+          driver = { name = "vfio" }
+          source = {
+            address = {
+              domain   = parseint(substr(pci, 0, 4), 16)
+              bus      = parseint(substr(pci, 5, 2), 16)
+              slot     = parseint(substr(pci, 8, 2), 16)
+              function = parseint(substr(pci, 11, 1), 16)
+            }
+          }
+        }
+      }
+    ] : null
     disks = concat(
       [
         {

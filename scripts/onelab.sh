@@ -33,6 +33,7 @@ source "$ROOT/scripts/config.sh"
 load_config
 prepare_terraform_env
 ONE_INVENTORY="$LOCAL/one-deploy.generated.yml"
+source "$ROOT/scripts/gpu.sh"
 
 tf() { terraform -chdir="$TF" "$@"; }
 vir() { LC_ALL=C virsh -c "$URI" "$@"; }
@@ -215,15 +216,24 @@ configure() {
 }
 plan_guard() {
   local plan=$1 mode=$2
-  # Confirm the real provider target in the saved plan before any apply.
-  tf show -json "$plan" | jq -e --arg uri "$TF_URI" --arg path "$VMHOST_STORAGE_PATH" \
-    --arg user "$VM_USERNAME" --arg key "$VM_SSH_PUBLIC_KEY_FILE" --arg jump "$SSH_TARGET" '
+  # Confirm the real provider target and inputs before any apply.
+  tf show -json "$plan" | jq -e \
+    --arg uri "$TF_URI" \
+    --arg path "$VMHOST_STORAGE_PATH" \
+    --arg user "$VM_USERNAME" \
+    --arg key "$VM_SSH_PUBLIC_KEY_FILE" \
+    --arg jump "$SSH_TARGET" \
+    --argjson pci "$VM_PCI_HOST_DEVICES" '
     .variables.libvirt_uri.value == $uri and
     .variables.pool_name.value == "onelab" and
     .variables.pool_path.value == $path and
     .variables.vm_user.value == $user and
     .variables.ssh_public_key_path.value == $key and
-    .variables.ssh_jump.value == $jump' >/dev/null || fail 'Plan inputs differ from the selected lab configuration; not applied.'
+    .variables.ssh_jump.value == $jump and
+    .variables.pci_host_devices.value == $pci
+  ' >/dev/null ||
+    fail 'Plan inputs differ from the selected lab configuration; not applying.'
+
   if [[ "$mode" == deploy ]]; then
     tf show -json "$plan" | jq -e 'all(.resource_changes[]?; (.change.actions | index("delete")) == null)' >/dev/null || fail 'Deploy would delete/replace resources. Review manually; not applied.'
   else
@@ -231,6 +241,14 @@ plan_guard() {
   fi
 }
 case "${1:-help}" in
+  gpu-install|gpu-status|gpu-vfio|gpu-native)
+    lock; check_deps; check_host; check_state
+    case "$1" in
+      gpu-install) gpu_install ;;
+      gpu-status) gpu_run status ;;
+      gpu-vfio) gpu_run vfio ;;
+      gpu-native) gpu_run native ;;
+    esac ;;
   check)
     lock; check_deps; check_host; check_state
     tf validate
@@ -248,17 +266,64 @@ case "${1:-help}" in
   plan)
     lock; check_deps; check_host; check_state
     tf validate
+
     plan="$LOCAL/preview.tfplan"
+    node="${2:-}"
     rc=0
-    tf plan -input=false -detailed-exitcode -out="$plan" || rc=$?
-    [[ "$rc" == 0 || "$rc" == 2 ]] || { rm -f "$plan"; fail 'Terraform plan failed.'; }
+
+    if [[ -n "$node" ]]; then
+      case "$node" in
+        one-kvm01|one-kvm02) ;;
+        *) fail "Invalid compute node: $node" ;;
+      esac
+
+      target="module.nodes[\"$node\"].libvirt_domain.vm"
+
+      tf plan \
+        -input=false \
+        -detailed-exitcode \
+        -target="$target" \
+        -out="$plan" || rc=$?
+    else
+      tf plan \
+        -input=false \
+        -detailed-exitcode \
+        -out="$plan" || rc=$?
+    fi
+
+    [[ "$rc" == 0 || "$rc" == 2 ]] || {
+      rm -f "$plan"
+      fail 'Terraform plan failed.'
+    }
+
     plan_guard "$plan" deploy
+
+    if [[ -n "$node" ]]; then
+      tf show -json "$plan" | jq -e --arg addr "$target" '
+        all(.resource_changes[]?;
+          .change.actions == ["no-op"] or
+          .change.actions == ["read"] or
+          (
+            .address == $addr and
+            .change.actions == ["update"]
+          )
+        )
+      ' >/dev/null || {
+        rm -f "$plan"
+        fail 'Targeted plan contains unexpected resource changes.'
+      }
+
+      log "Targeted plan restricted to $node"
+    fi
+
     rm -f "$plan"
+
     if [[ "$rc" == 0 ]]; then
       log 'Terraform plan has no changes; nothing applied.'
     else
       printf '[!] Terraform plan contains changes; nothing applied. Review before deployment.\n'
-    fi ;;
+    fi
+    ;;
   deploy)
     lock; check_deps; check_host; check_state; backup_state
     tf validate
@@ -268,6 +333,11 @@ case "${1:-help}" in
     plan="$LOCAL/deploy.tfplan"
     tf plan -input=false -out="$plan"
     plan_guard "$plan" deploy
+    if gpu_configured; then
+      gpu_args
+      gpu_install
+      gpu_run vfio
+    fi
     tf apply -input=false -parallelism=2 "$plan"
     rm -f "$plan"
     backup_state

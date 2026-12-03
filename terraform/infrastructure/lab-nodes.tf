@@ -82,11 +82,12 @@ locals {
 
   lab_nodes = {
     for name, spec in local.lab_node_specs : name => {
-      description = spec.description
-      vcpu        = spec.vcpu
-      memory_mib  = spec.memory_mib
-      disk_gib    = spec.disk_gib
-      data_disks  = spec.data_disks
+      description      = spec.description
+      vcpu             = spec.vcpu
+      memory_mib       = spec.memory_mib
+      disk_gib         = spec.disk_gib
+      data_disks       = spec.data_disks
+      pci_host_devices = lookup(var.pci_host_devices, name, [])
 
       cpu_mode  = "host-passthrough"
       running   = true

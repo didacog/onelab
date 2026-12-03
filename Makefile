@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
-.PHONY: help deps check plan vault deploy destroy status ui keys backup-state
+.PHONY: help deps check plan vault deploy destroy status ui keys backup-state gpu-install gpu-status gpu-vfio gpu-native
 
 help:
 	@printf '%s\n' \
@@ -14,10 +14,14 @@ help:
 	  'make keys         Refresh trusted guest SSH keys without redeploying' \
 	  'make status       Show lab resource state and OpenNebula status' \
 	  'make ui           Open a local SSH tunnel to Sunstone (Ctrl-C to close)' \
-	  'make backup-state Save a private local Terraform state snapshot'
+	  'make backup-state Save a private local Terraform state snapshot' \
+	  'make gpu-install  Install/update the GPU utility on VMHOST' \
+	  'make gpu-status   Show physical GPU ownership' \
+	  'make gpu-vfio     Prepare configured GPU for passthrough' \
+	  'make gpu-native   Restore native GPU ownership (VMs stopped)'
 
 deps:
 	@bash scripts/deps.sh
 
-check plan vault deploy destroy status ui keys backup-state:
+check plan vault deploy destroy status ui keys backup-state gpu-install gpu-status gpu-vfio gpu-native:
 	@bash scripts/onelab.sh $@

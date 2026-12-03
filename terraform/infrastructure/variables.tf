@@ -84,3 +84,34 @@ variable "ssh_jump" {
   description = "SSH jump target (host or user@host) for guest access"
   type        = string
 }
+#
+# Optional PCI passthrough
+#
+
+variable "pci_host_devices" {
+  description = "Host PCI devices assigned to individual laboratory compute nodes"
+  type        = map(list(string))
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition = alltrue([
+      for node in keys(var.pci_host_devices) :
+      contains([
+        for name, spec in local.lab_node_specs :
+        name if spec.role == "kvm"
+      ], node)
+    ])
+
+    error_message = "PCI devices can only be assigned to existing KVM compute nodes."
+  }
+
+  validation {
+    condition = length(distinct([
+      for pci in flatten(values(var.pci_host_devices)) :
+      lower(pci)
+    ])) == length(flatten(values(var.pci_host_devices)))
+
+    error_message = "A physical PCI device cannot be assigned more than once."
+  }
+}

@@ -1,0 +1,417 @@
+#!/usr/bin/env bash
+# OneLab GPU switch: narrowly supported Intel + NVIDIA TU106GLM four-function profile.
+# Runtime changes only. Does not start, stop, or redefine any VM.
+set -euo pipefail
+export LC_ALL=C
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+ids=(0x1f36 0x10f9 0x1ada 0x1adb)
+native=(nvidia snd_hda_intel xhci_hcd nvidia-gpu)
+sys=/sys/bus/pci/devices
+rule=/usr/lib/udev/rules.d/71-nvidia.rules
+override=/run/udev/rules.d/71-nvidia.rules
+
+log() { printf '[OK] %s\n' "$*"; }
+fail() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
+usage() { printf 'Usage: %s status | native | vfio [--headless] [--node NAME] [BDF BDF BDF BDF]\n' "${0##*/}"; }
+vir() { virsh -c qemu:///system "$@"; }
+driver() { local link; link=$(readlink "$sys/$1/driver") || return 1; printf '%s\n' "${link##*/}"; }
+node() { local bdf=$1; printf 'pci_%s\n' "${bdf//[:.]/_}"; }
+
+mode=${1:-help}
+case "$mode" in
+  help|-h|--help) usage; exit 0 ;;
+  native|status|vfio) shift ;;
+  *) usage >&2; exit 2 ;;
+esac
+headless=false
+owner_node=
+pci=()
+while (( $# )); do
+  case "$1" in
+    --headless) [[ $mode == vfio ]] || fail 'Headless is only valid in VFIO mode.'; headless=true; shift ;;
+    --node) [[ $# -ge 2 && -z $owner_node && $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]] || fail 'Invalid node.'; owner_node=$2; shift 2 ;;
+    *) [[ $1 =~ ^[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]$ ]] || fail "Invalid PCI address: $1"; pci+=("$1"); shift ;;
+  esac
+done
+[[ $EUID == 0 ]] || fail 'Run with sudo.'
+
+for cmd in virsh systemctl flock fuser udevadm modprobe python3; do
+  command -v "$cmd" >/dev/null || fail "Missing command: $cmd"
+done
+exec 9>/run/lock/onelab-gpu.lock
+flock -n 9 || fail 'Another GPU operation is running.'
+trap 'printf "[ERROR] Failed at line %s. No automatic rollback; inspect status and kernel logs.\n" "$LINENO" >&2' ERR
+
+# Discover addresses; qualify only the hardware family actually tested.
+# Direct host calls without addresses require a unique matching GPU.
+shopt -s nullglob
+if [[ ${#pci[@]} == 0 ]]; then
+  candidates=()
+  for d in "$sys"/*; do
+    [[ $(cat "$d/vendor") == 0x10de && $(cat "$d/device") == "${ids[0]}" ]] || continue
+    candidates+=("${d##*/}")
+  done
+  [[ ${#candidates[@]} == 1 ]] || fail 'Specify the four PCI addresses explicitly; GPU discovery is ambiguous or unsupported.'
+  gpu=${candidates[0]}
+  pci=("${gpu%.*}.0" "${gpu%.*}.1" "${gpu%.*}.2" "${gpu%.*}.3")
+fi
+[[ ${#pci[@]} == 4 ]] || fail 'This profile requires exactly four PCI functions.'
+mapfile -t pci < <(printf '%s\n' "${pci[@]}" | sort)
+gpu=${pci[0]}
+for i in "${!pci[@]}"; do
+  d=${pci[i]}
+  [[ $d == "${gpu%.*}.$i" ]] || fail 'Expected functions 0-3 of one PCI slot.'
+  [[ $(cat "$sys/$d/vendor") == 0x10de && $(cat "$sys/$d/device") == "${ids[i]}" ]] || fail "Unsupported device at $d."
+done
+# Intel must be the primary display; do not assume its PCI address.
+intel_boot=false
+for d in "$sys"/*; do
+  if [[ -r $d/boot_vga && $(cat "$d/boot_vga") == 1 && $(cat "$d/vendor") == 0x8086 && $(driver "${d##*/}" || true) == i915 ]]; then intel_boot=true; fi
+done
+[[ $intel_boot == true ]] || fail 'Intel boot VGA is not using i915.'
+bridge=$(dirname "$(readlink -f "$sys/$gpu")")
+bridge=${bridge##*/}
+[[ -d $sys/$bridge && $(cat "$sys/$bridge/vendor") == 0x8086 && $(driver "$bridge") == pcieport ]] || fail 'Unexpected upstream PCI bridge.'
+group_path=$(readlink -f "$sys/$gpu/iommu_group")
+[[ -d "$group_path/devices" ]] || fail 'GPU has no IOMMU group.'
+group=${group_path##*/}
+for d in "$bridge" "${pci[@]}"; do
+  [[ $(readlink -f "$sys/$d/iommu_group") == "$group_path" ]] || fail "Unexpected IOMMU group for $d."
+done
+members=("$group_path"/devices/*)
+[[ ${#members[@]} == 5 ]] || fail 'IOMMU group has unexpected members.'
+
+get_mode() {
+  local i d n=0 v=0
+  for i in "${!pci[@]}"; do
+    d=$(driver "${pci[i]}") || d=unbound
+    if [[ $d == "${native[i]}" ]]; then n=$((n+1)); fi
+    if [[ $d == vfio-pci ]]; then v=$((v+1)); fi
+  done
+  if [[ $n == 4 ]]; then echo native
+  elif [[ $v == 4 ]]; then echo vfio
+  else echo mixed; fi
+}
+
+show_status() {
+  local d
+  printf 'Mode: %s | IOMMU group: %s\n' "$(get_mode)" "$group"
+  for d in "$bridge" "${pci[@]}"; do
+    printf '%s -> %-14s | %s %s %s D3cold=%s\n' "$d" \
+      "$(driver "$d" || echo unbound)" "$(cat "$sys/$d/power/control")" \
+      "$(cat "$sys/$d/power/runtime_status")" "$(cat "$sys/$d/power_state")" \
+      "$(cat "$sys/$d/d3cold_allowed")"
+  done
+  printf 'Display manager: %s\n' "$(systemctl is-active display-manager || true)"
+  printf 'NVIDIA persistence: %s\n' "$(systemctl is-active nvidia-persistenced || true)"
+  printf 'VFIO disable_idle_d3: %s\n' "$(cat /sys/module/vfio_pci/parameters/disable_idle_d3 2>/dev/null || echo not-loaded)"
+  vir list
+}
+
+assert_no_vms() {
+  local running
+  running=$(vir list --name) || fail 'Unable to query libvirt.'
+  [[ -z $running ]] || fail "All system libvirt VMs must be stopped before switching: $running"
+}
+
+assert_known_bindings() {
+  local i d
+  for i in "${!pci[@]}"; do
+    d=$(driver "${pci[i]}") || fail "Unbound device ${pci[i]}; inspect manually."
+    [[ $d == "${native[i]}" || $d == vfio-pci ]] || fail "Unexpected driver $d for ${pci[i]}."
+  done
+}
+
+assert_unused() {
+  local output rc=0
+  [[ $# -gt 0 ]] || return 0
+  # fuser (psmisc) does not accept a standalone -- here.
+  # All callers provide absolute device paths.
+  local path
+  for path in "$@"; do
+    [[ $path == /dev/* ]] || fail "Unexpected device path: $path"
+  done
+  output=$(fuser -v "$@" 2>&1) || rc=$?
+  if [[ $rc != 1 || -n $output ]]; then
+    printf '%s\n' "$output" >&2
+    fail 'Device consumer detected or fuser could not verify access.'
+  fi
+}
+
+assert_native_unused() {
+  local d c
+  local -a nodes=()
+  for d in /dev/nvidia* /dev/nvidia-caps/* /dev/dri/by-path/pci-"$gpu"-*; do
+    [[ -c $d ]] && nodes+=("$d")
+  done
+  for c in "$sys/${pci[1]}"/sound/card[0-9]*; do
+    c=${c##*/card}
+    for d in /dev/snd/controlC"$c" /dev/snd/pcmC"$c"* /dev/snd/hwC"$c"*; do
+      [[ -c $d ]] && nodes+=("$d")
+    done
+  done
+  assert_unused "${nodes[@]}"
+}
+
+assert_vfio_unused() {
+  local d v
+  local -a nodes=()
+  [[ ! -c /dev/vfio/$group ]] || nodes+=("/dev/vfio/$group")
+  for d in "${pci[@]}"; do
+    for v in "$sys/$d"/vfio-dev/*; do
+      v=${v##*/}
+      [[ ! -c /dev/vfio/devices/$v ]] || nodes+=("/dev/vfio/devices/$v")
+    done
+  done
+  assert_unused "${nodes[@]}"
+}
+
+prepare_rule() {
+  # Match the exact previously qualified rule, not a fragile line number.
+  # Do not replace an unrelated runtime override.
+  python3 - "$rule" "$override" "$gpu" <<'PY'
+import os, pathlib, sys, tempfile
+src, dst = map(pathlib.Path, sys.argv[1:3])
+line = 'ACTION=="bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x03[0-9]*", TEST=="power/control", ATTR{power/control}="auto"'
+text = src.read_text()
+if text.count(line) != 1:
+    sys.exit('Unexpected NVIDIA udev rule; no changes made.')
+expected = text.replace(line, f'KERNEL!="{sys.argv[3]}", ' + line)
+if dst.is_symlink():
+    sys.exit('Unexpected symlink for runtime udev override.')
+if dst.exists():
+    if dst.read_text() != expected:
+        sys.exit('Existing runtime udev override differs; refusing to overwrite.')
+else:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, path = tempfile.mkstemp(prefix='.onelab-gpu-', dir=dst.parent)
+    try:
+        with os.fdopen(fd, 'w') as f:
+            f.write(expected)
+        os.chmod(path, 0o644)
+        os.replace(path, dst)
+    finally:
+        if os.path.exists(path):
+            os.unlink(path)
+PY
+  udevadm control --reload-rules
+}
+
+prepare_module() {
+  if [[ ! -d /sys/module/vfio_pci ]]; then
+    modprobe vfio-pci disable_idle_d3=1
+  fi
+  [[ $(cat /sys/module/vfio_pci/parameters/disable_idle_d3) == Y ]] || fail 'VFIO idle D3 is enabled. Reboot or review module users before changing it.'
+}
+
+protect_device() {
+  local d=$1
+  echo 0 > "$sys/$d/d3cold_allowed"
+  echo on > "$sys/$d/power/control"
+}
+
+check_power() {
+  local d control runtime state cold
+  for d in "$bridge" "${pci[@]}"; do
+    control=$(cat "$sys/$d/power/control")
+    runtime=$(cat "$sys/$d/power/runtime_status")
+    state=$(cat "$sys/$d/power_state")
+    cold=$(cat "$sys/$d/d3cold_allowed")
+    [[ $control == on && $runtime == active && $state == D0 && $cold == 0 ]] ||
+      fail "Power prerequisite failed for $d: $control $runtime $state D3cold=$cold."
+  done
+}
+
+protect_all() {
+  local d
+  for d in "$bridge" "${pci[@]}"; do protect_device "$d"; done
+  check_power
+}
+
+restore_active_power_policy() {
+  local d i state runtime cold
+  # First check every device before writing any power setting.
+  for d in "$bridge" "${pci[@]}"; do
+    runtime=$(cat "$sys/$d/power/runtime_status")
+    state=$(cat "$sys/$d/power_state")
+    cold=$(cat "$sys/$d/d3cold_allowed")
+    [[ $runtime == active && $state == D0 && $cold == 0 ]] ||
+      fail "Unexpected power state after desktop startup for $d: $runtime $state D3cold=$cold. Inspect status; no wake attempted."
+  done
+  for d in "$bridge" "${pci[@]}"; do
+    if [[ $(cat "$sys/$d/power/control") != on ]]; then
+      printf '[INFO] Restoring runtime PM protection for %s\n' "$d"
+      echo on > "$sys/$d/power/control"
+    fi
+  done
+  # A policy change must not be hidden by repeatedly forcing the value.
+  for i in 1 2 3 4 5; do
+    [[ $(get_mode) == vfio ]] || fail 'PCI ownership changed after desktop startup.'
+    check_power
+    sleep 2
+  done
+  check_power
+}
+
+check_group() {
+  [[ $(get_mode) == vfio ]] || fail 'Not all NVIDIA functions are bound to VFIO.'
+  python3 - "$group" <<'PY'
+import fcntl, os, struct, sys
+fd = os.open('/dev/vfio/' + sys.argv[1], os.O_RDWR)
+try:
+    status = bytearray(struct.pack('II', 8, 0))
+    fcntl.ioctl(fd, (ord(';') << 8) | 103, status, True)
+    _, flags = struct.unpack('II', status)
+    if not flags & 1 or flags & 2:
+        sys.exit(f'VFIO group not viable and free: flags={flags:#x}')
+    print('[OK] VFIO group viable and not attached to a legacy container.')
+finally:
+    os.close(fd)
+PY
+}
+
+# Read-only verification when guests are running. Never change host PM,
+# drivers or services, or open a VFIO group that is assigned to a guest.
+check_active_assignment() {
+  python3 - "$owner_node" "${pci[@]}" <<'PY2'
+import subprocess, sys, xml.etree.ElementTree as ET
+owner, *devices = sys.argv[1:]
+want = set(devices)
+def vir(*args):
+    return subprocess.check_output(['virsh','-c','qemu:///system',*args], text=True)
+active = vir('list','--name').splitlines()
+found = False
+for name in filter(None, active):
+    root = ET.fromstring(vir('dumpxml',name))
+    assigned = set()
+    for dev in root.findall("./devices/hostdev[@type='pci']/source/address"):
+        a = dev.attrib
+        assigned.add('%04x:%02x:%02x.%x' % tuple(int(a.get(k,'0'), 0) for k in ('domain','bus','slot','function')))
+    if assigned & want:
+        if name != owner or not want <= assigned or found:
+            sys.exit('Unexpected active GPU assignment: ' + name)
+        found = True
+if owner in active and not found:
+    sys.exit('Configured GPU node already running without complete GPU assignment; shut it down first.')
+print('assigned' if found else 'free')
+PY2
+}
+
+if [[ $mode == status ]]; then show_status; exit 0; fi
+if [[ $mode == native && $(get_mode) == native ]] &&
+   systemctl is-active --quiet display-manager &&
+   systemctl is-active --quiet nvidia-persistenced; then
+  log 'Already in native mode; nothing changed.'
+  show_status
+  exit 0
+fi
+# An idempotent deploy with an already running GPU VM must not detach it.
+if [[ $mode == vfio ]]; then
+  running=$(vir list --name) || fail 'Unable to query libvirt.'
+  if [[ -n $running ]]; then
+    [[ $(get_mode) == vfio ]] || fail 'Stop running VMs before changing GPU ownership.'
+    [[ -n $owner_node ]] || fail 'Specify the configured owner node for readiness with running VMs.'
+    [[ $(cat /sys/module/vfio_pci/parameters/disable_idle_d3) == Y ]] || fail 'VFIO idle D3 protection missing.'
+    ownership=$(check_active_assignment) || fail 'Active GPU assignment validation failed.'
+    if [[ $ownership == free ]]; then
+      check_power
+      assert_vfio_unused
+      check_group
+    elif [[ $ownership != assigned ]]; then
+      fail 'Unknown GPU ownership state.'
+    fi
+    log "VFIO readiness verified ($ownership); no host changes made."
+    exit 0
+  fi
+fi
+assert_no_vms
+assert_known_bindings
+prepare_module
+prepare_rule
+
+if [[ $mode == vfio ]]; then
+  if [[ $(get_mode) == mixed ]]; then
+    fail 'Mixed driver state; run native to recover before attempting VFIO again.'
+  fi
+  if [[ $(get_mode) == vfio && $headless == false ]] &&
+     systemctl is-active --quiet display-manager; then
+    # Resume validation after a previous desktop-start checkpoint failure.
+    # No PCI driver transition or desktop restart is necessary.
+    assert_vfio_unused
+    restore_active_power_policy
+    check_group
+    check_power
+    log 'VFIO mode ready; existing desktop retained; no VMs started.'
+    show_status
+    exit 0
+  fi
+  systemctl stop display-manager
+  systemctl stop nvidia-persistenced
+  assert_native_unused
+  assert_vfio_unused
+  if [[ $(get_mode) == vfio ]]; then
+    restore_active_power_policy
+  else
+    protect_all
+  fi
+  for i in 1 2 3 0; do
+    d=${pci[i]}
+    assert_no_vms
+    check_power
+    if [[ $(driver "$d") != vfio-pci ]]; then
+      vir nodedev-detach "$(node "$d")"
+      udevadm settle --timeout=10
+      [[ $(driver "$d") == vfio-pci ]] || fail "VFIO binding failed for $d."
+      protect_device "$d"
+      check_power
+      log "$d bound to VFIO"
+      sleep 2
+    fi
+  done
+  check_group
+  if [[ $headless == false ]]; then
+    # Experimental until verified on the actual host.
+    systemctl start display-manager
+    sleep 5
+    systemctl is-active --quiet display-manager || fail 'Display manager did not start.'
+    [[ $(get_mode) == vfio ]] || fail 'Desktop startup changed PCI ownership.'
+    # GDM/gpu-manager can change runtime PM policy. Do not try to wake
+    # a device that has already left D0: the host previously hung on resume.
+    restore_active_power_policy
+    check_group
+    check_power
+    log 'Display manager active with NVIDIA still bound to VFIO.'
+  fi
+  log 'VFIO mode ready; no VMs started.'
+else
+  systemctl stop display-manager
+  systemctl stop nvidia-persistenced
+  assert_native_unused
+  assert_vfio_unused
+  if [[ $(get_mode) == vfio ]]; then
+    check_group
+    restore_active_power_policy
+  fi
+  protect_all
+  for i in 0 3 2 1; do
+    d=${pci[i]}
+    assert_no_vms
+    if [[ $(driver "$d") == vfio-pci ]]; then
+      vir nodedev-reattach "$(node "$d")"
+      udevadm settle --timeout=10
+      [[ $(driver "$d") == "${native[i]}" ]] || fail "Native binding failed for $d."
+      log "$d restored to ${native[i]}"
+      sleep 2
+    fi
+  done
+  [[ $(get_mode) == native ]] || fail 'Native restoration incomplete.'
+  nvidia-smi
+  systemctl start nvidia-persistenced
+  systemctl start display-manager
+  systemctl is-active --quiet display-manager
+  systemctl is-active --quiet nvidia-persistenced
+  log 'Native mode restored; temporary PM safeguards retained until reboot.'
+fi
+show_status

@@ -2,14 +2,15 @@ variable "vm" {
   description = "Virtual machine configuration"
 
   type = object({
-    name        = string
-    description = optional(string, "")
-    vcpu        = number
-    memory_mib  = number
-    disk_gib    = number
-    cpu_mode    = optional(string, "host-passthrough")
-    running     = optional(bool, true)
-    autostart   = optional(bool)
+    name             = string
+    description      = optional(string, "")
+    vcpu             = number
+    memory_mib       = number
+    disk_gib         = number
+    cpu_mode         = optional(string, "host-passthrough")
+    running          = optional(bool, true)
+    autostart        = optional(bool)
+    pci_host_devices = optional(list(string), [])
 
     data_disks = optional(map(object({
       capacity_gib = number
@@ -29,6 +30,17 @@ variable "vm" {
       link_local    = optional(list(string))
     }))
   })
+
+  validation {
+    condition = alltrue([
+      for pci in var.vm.pci_host_devices :
+      can(regex(
+        "^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[01][0-9a-fA-F]\\.[0-7]$",
+        pci
+      ))
+    ])
+    error_message = "PCI devices must use valid domain:bus:slot.function addresses."
+  }
 }
 
 variable "pool_name" {
