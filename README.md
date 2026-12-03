@@ -1,8 +1,6 @@
 # onelab
 
-An automated, multi-node OpenNebula testing and learning environment running on nested KVM/libvirt.
-
-It uses Terraform, Ansible and upstream OneDeploy to provision and manage a reproducible cloud laboratory for experimentation, development and technical validation.
+An automated, multi-node OpenNebula testing and learning environment running on nested KVM/libvirt, using Terraform, Ansible and upstream OneDeploy.
 
 Designed for local or remote laboratory environments, not production deployments.
 
@@ -15,6 +13,7 @@ Designed for local or remote laboratory environments, not production deployments
 - Dedicated management, storage and OVS workload networks.
 - Automated deployment, configuration, SSH key management and teardown through a Makefile.
 - Pinned Terraform provider and OneDeploy release, with isolated Ansible environments.
+- Optional NVIDIA GPU passthrough with automated native/VFIO switching on the hypervisor.
 
 ## Requirements
 
@@ -42,7 +41,7 @@ make status
 make ui
 ```
 
-Set `VMHOST`, `VMHOST_STORAGE_MOUNT`, `VMHOST_STORAGE_PATH` and your guest SSH public key in [.env.example](.env.example)'s local copy. Adjust the remaining defaults as needed. `.env` uses trusted Bash syntax; exported environment variables take precedence.
+Set `VMHOST`, `VMHOST_STORAGE_MOUNT`, `VMHOST_STORAGE_PATH` and `VM_SSH_PUBLIC_KEY_FILE` in `.env`. See [.env.example](.env.example) for the available settings. `.env` uses trusted Bash syntax; exported environment variables take precedence.
 
 Review the Terraform plan before deploying. Deployment refuses resource deletions and replacements, validates storage identity before initialization, and obtains guest SSH host keys through the QEMU guest agent.
 
@@ -57,6 +56,27 @@ Vault is optional. `make deploy` resolves the `oneadmin` password in this order:
 3. A secure interactive password prompt. Noninteractive deployment without credentials fails.
 
 Use the existing password when redeploying unless intentionally changing it. Never commit passwords, Vault files or `.env`.
+
+## Optional GPU passthrough
+
+Requires an enabled IOMMU (Intel VT-d), suitable PCI isolation and sudo access on the hypervisor. The switching utility currently supports a four-function NVIDIA GPU with separate host graphics.
+
+Configure the physical PCI addresses and target compute node in `.env`, for example:
+
+```sh
+VM_PCI_HOST_DEVICES='{"one-kvm01":["0000:01:00.0","0000:01:00.1","0000:01:00.2","0000:01:00.3"]}'
+```
+
+`make deploy` installs the GPU utility and prepares VFIO before applying the Terraform plan. Leave `VM_PCI_HOST_DEVICES='{}'` for CPU-only deployments.
+
+```sh
+make gpu-install   # Install/update the hypervisor GPU utility
+make gpu-status    # Show GPU ownership and power state
+make gpu-vfio      # Prepare GPU for passthrough
+make gpu-native    # Restore native GPU ownership
+```
+
+Stop running VMs before changing GPU ownership. Switching may restart the hypervisor's graphical session. Native restoration is explicit, not part of `make destroy`.
 
 ## Operations
 
@@ -73,7 +93,7 @@ Keep Terraform state and `.onelab/` private. When managing an existing lab from 
 
 ## Qualification
 
-Tested on macOS against an existing remote lab running OpenNebula 7.4.1 CE
+Tested from macOS against a remote Ubuntu 24.04 hypervisor running OpenNebula 7.4.1 CE, including NVIDIA Quadro RTX 3000 passthrough to a compute node, CUDA execution, GPU reuse after VM restart and native/VFIO switching without host reboot. Nested GPU passthrough to OpenNebula workloads is not yet qualified.
 
 ## License
 
